@@ -2,6 +2,13 @@
 // Random Pulse DJ table - spatial effects for the 26 x 73 ledmap
 // RP Topeltlained, RP Kastlained (audio), RP Ussid, RP Virmalised (no audio)
 #include "wled.h"
+#include "esp_system.h"
+
+#define RP_FW_VER 2
+RTC_NOINIT_ATTR static uint32_t rp_magic, rp_infx, rp_mode, rp_up, rp_crashes, rp_c_fx, rp_c_mode, rp_c_up, rp_c_rr;
+static uint32_t rp_boot_rr = 0;
+#define RP_ENTER(n) rp_infx = (n)
+#define RP_LEAVE() rp_infx = 0
 
 namespace rpfx {
 
@@ -37,7 +44,8 @@ static inline uint32_t palc(uint8_t idx, float e) {
   if (e <= 0.0f) return 0;
   if (e > 1.0f) e = 1.0f;
   CRGB c = ColorFromPalette(SEGPALETTE, idx, 255, LINEARBLEND);
-  return color_fade(RGBW32(c.r, c.g, c.b, 0), (uint8_t)(e * 255.0f));
+  if (!(e > 0.0f)) return 0;
+  return color_fade(RGBW32(c.r, c.g, c.b, 0), (uint8_t)(int)(e * 255.0f));
 }
 
 static inline float stepDt() {
@@ -76,7 +84,7 @@ static bool peakEdge(WaveState *s, um_data_t *ud) {
 } // namespace rpfx
 
 // ---------------------------------------------------------------- RP Topeltlained
-static uint16_t mode_rp_topelt(void) {
+static uint16_t mode_rp_topelt_impl(void) {
   using namespace rpfx;
   if (!strip.isMatrix || !SEGMENT.is2D()) { SEGMENT.fill(BLACK); return FRAMETIME; }
   rpInit();
@@ -88,7 +96,7 @@ static uint16_t mode_rp_topelt(void) {
   if (peakEdge(s, ud)) {
     s->k++;
     static const float CX[3] = {0.15f, 0.85f, 0.5f};
-    Wave n; n.cx = CX[s->k % 3]; n.cy = 0.3f + random8() / 255.0f * 0.35f; n.r = 0; n.m = 1; n.wd = 0; n.h = (s->k * 61) & 255; n.on = 1;
+    Wave n; n.cx = CX[s->k % 3]; n.cy = 0.3f + random8() / 255.0f * 0.35f; n.r = 0; n.m = 1; n.wd = 0; n.h = (uint8_t)((s->k * 61) & 255); n.on = 1;
     spawn(s, n);
   }
   const float sp = 0.5f + SEGMENT.speed / 250.0f, wd = 0.03f + SEGMENT.intensity / 255.0f * 0.07f, wd2 = wd * wd;
@@ -105,17 +113,18 @@ static uint16_t mode_rp_topelt(void) {
         const float d = hypotf((u - w.cx) * ASP, v - w.cy) - w.r;
         if (fabsf(d) > wd * 3.0f) continue;
         const float e = expf(-(d * d) / wd2) * (1.0f - w.r / 2.2f);
-        if (e > 0.02f) acc = color_add(acc, palc(w.h + (uint8_t)(v * 50), e));
+        if (e > 0.02f) acc = color_add(acc, palc((uint8_t)(w.h + (int)(v * 50.0f)), e));
       }
       if (acc) SEGMENT.setPixelColorXY(x, y, acc);
     }
   }
   return FRAMETIME;
 }
+static uint16_t mode_rp_topelt(void) { RP_ENTER(1); uint16_t r = mode_rp_topelt_impl(); RP_LEAVE(); return r; }
 static const char _data_RP_TOPELT[] PROGMEM = "RP Topeltlained@Kiirus,Laius;;!;2v;sx=150,ix=160,pal=6";
 
 // ---------------------------------------------------------------- RP Kastlained
-static uint16_t mode_rp_kast(void) {
+static uint16_t mode_rp_kast_impl(void) {
   using namespace rpfx;
   if (!strip.isMatrix || !SEGMENT.is2D()) { SEGMENT.fill(BLACK); return FRAMETIME; }
   rpInit();
@@ -142,18 +151,19 @@ static uint16_t mode_rp_kast(void) {
         const float d = q - w.r;
         if (fabsf(d) > w.wd * 3.0f) continue;
         const float e = expf(-(d * d) / (w.wd * w.wd)) * w.m * (1.0f - w.r / 1.6f);
-        if (e > 0.02f) acc = color_add(acc, palc(w.h + (uint8_t)(q * 120), e));
+        if (e > 0.02f) acc = color_add(acc, palc((uint8_t)(w.h + (int)(q * 120.0f)), e));
       }
       if (acc) SEGMENT.setPixelColorXY(x, y, acc);
     }
   }
   return FRAMETIME;
 }
+static uint16_t mode_rp_kast(void) { RP_ENTER(2); uint16_t r = mode_rp_kast_impl(); RP_LEAVE(); return r; }
 static const char _data_RP_KAST[] PROGMEM = "RP Kastlained@Kiirus,Korgus;;!;2v;sx=150,ix=120,pal=56";
 
 // ---------------------------------------------------------------- RP Ussid
 struct RPSnake { float t; };
-static uint16_t mode_rp_ussid(void) {
+static uint16_t mode_rp_ussid_impl(void) {
   using namespace rpfx;
   if (!strip.isMatrix || !SEGMENT.is2D()) { SEGMENT.fill(BLACK); return FRAMETIME; }
   rpInit();
@@ -170,7 +180,7 @@ static uint16_t mode_rp_ussid(void) {
     const float ph = i * 2.1f;
     const float hx = 0.5f + 0.46f * sinf(T * (0.9f + i * 0.23f) + ph);
     const float hz = 0.5f + 0.42f * sinf(T * (1.3f + i * 0.17f) + ph * 1.7f);
-    const uint8_t hue = (uint8_t)(i * 70 + T * 10.0f);
+    const uint8_t hue = (uint8_t)((int)(i * 70 + T * 10.0f) & 255);
     for (int y = 0; y < rows; y++) {
       const int ar = y + SEGMENT.startY; const float dz = rpV(ar) - hz;
       if (fabsf(dz) > 0.08f) continue;
@@ -185,10 +195,11 @@ static uint16_t mode_rp_ussid(void) {
   }
   return FRAMETIME;
 }
+static uint16_t mode_rp_ussid(void) { RP_ENTER(3); uint16_t r = mode_rp_ussid_impl(); RP_LEAVE(); return r; }
 static const char _data_RP_USSID[] PROGMEM = "RP Ussid@Kiirus,Ussid;;!;2;sx=150,ix=200,pal=6";
 
 // ---------------------------------------------------------------- RP Virmalised
-static uint16_t mode_rp_virmalised(void) {
+static uint16_t mode_rp_virmalised_impl(void) {
   using namespace rpfx;
   if (!strip.isMatrix || !SEGMENT.is2D()) { SEGMENT.fill(BLACK); return FRAMETIME; }
   rpInit();
@@ -208,21 +219,43 @@ static uint16_t mode_rp_virmalised(void) {
       const float ray = 0.5f + 0.5f * sinf(X * 11.0f + T * 2.3f + sinf(X * 3.0f - T));
       float e = expf(-(d * d) / w2) * (0.35f + 0.65f * ray);
       if (d < 0.0f && d > -0.35f) e += expf(d * 6.0f) * 0.25f * ray;
-      SEGMENT.setPixelColorXY(x, y, palc((uint8_t)(v * 170.0f + X * 30.0f + T * 10.0f), e));
+      SEGMENT.setPixelColorXY(x, y, palc((uint8_t)(((int)(v * 170.0f + X * 30.0f + T * 10.0f) + 1024) & 255), e));
     }
   }
   return FRAMETIME;
 }
+static uint16_t mode_rp_virmalised(void) { RP_ENTER(4); uint16_t r = mode_rp_virmalised_impl(); RP_LEAVE(); return r; }
 static const char _data_RP_VIRMALISED[] PROGMEM = "RP Virmalised@Kiirus,Laius;;!;2;sx=110,ix=120,pal=45";
 
 class RPEffectsUsermod : public Usermod {
+    uint32_t lastRec = 0;
   public:
     void setup() override {
+      rp_boot_rr = (uint32_t)esp_reset_reason();
+      if (rp_magic != 0x52503031) { rp_magic = 0x52503031; rp_crashes = 0; rp_c_fx = 0; rp_c_mode = 0; rp_c_up = 0; rp_c_rr = 0; rp_infx = 0; rp_mode = 0; rp_up = 0; }
+      const uint32_t rr = rp_boot_rr;
+      if (rr == ESP_RST_PANIC || rr == ESP_RST_INT_WDT || rr == ESP_RST_TASK_WDT || rr == ESP_RST_WDT || rr == ESP_RST_BROWNOUT) {
+        rp_crashes++; rp_c_rr = rr; rp_c_fx = rp_infx; rp_c_mode = rp_mode; rp_c_up = rp_up;
+      }
+      rp_infx = 0; rp_up = 0;
       strip.addEffect(255, &mode_rp_topelt, _data_RP_TOPELT);
       strip.addEffect(255, &mode_rp_kast, _data_RP_KAST);
       strip.addEffect(255, &mode_rp_ussid, _data_RP_USSID);
       strip.addEffect(255, &mode_rp_virmalised, _data_RP_VIRMALISED);
     }
-    void loop() override {}
+    void loop() override {
+      if (millis() - lastRec < 500) return;
+      lastRec = millis();
+      rp_mode = strip.getMainSegment().mode;
+      rp_up = millis() / 1000;
+    }
+    void addToJsonInfo(JsonObject& root) override {
+      JsonObject user = root["u"];
+      if (user.isNull()) user = root.createNestedObject("u");
+      JsonArray a = user.createNestedArray(F("RP diag"));
+      char buf[96];
+      snprintf(buf, sizeof(buf), "v%d boot%u kr%u fx%u m%u t%us r%u heap%u", RP_FW_VER, (unsigned)rp_boot_rr, (unsigned)rp_crashes, (unsigned)rp_c_fx, (unsigned)rp_c_mode, (unsigned)rp_c_up, (unsigned)rp_c_rr, (unsigned)ESP.getMinFreeHeap());
+      a.add(buf);
+    }
     uint16_t getId() override { return USERMOD_ID_UNSPECIFIED; }
 };
