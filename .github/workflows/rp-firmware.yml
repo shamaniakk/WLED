@@ -1,0 +1,44 @@
+name: RP firmware
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['rp/**', '.github/workflows/rp-firmware.yml']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: fork
+      - uses: actions/checkout@v4
+        with:
+          repository: wled/WLED
+          ref: v0.15.4
+          path: wled
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Apply RP effects
+        run: python fork/rp/apply.py fork/rp wled
+      - name: Build firmware
+        working-directory: wled
+        run: |
+          npm ci
+          pip install -r requirements.txt
+          pio run -e esp32dev
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rp-firmware
+          path: wled/build_output/release/*.bin
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: rp-${{ github.run_number }}
+          name: Random Pulse firmware ${{ github.run_number }}
+          files: wled/build_output/release/*.bin
