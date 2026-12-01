@@ -25,7 +25,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Apply RP effects
-        run: python fork/rp/apply.py fork/rp wled
+        run: python fork/rp/firmware/apply.py fork/rp/firmware wled
       - name: Build firmware
         working-directory: wled
         run: |
