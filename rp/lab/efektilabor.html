@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="et">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Random Pulse efektilabor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: workshop tool, calm and exact, night club context
+   IDEA: the DJ table itself at night, a light test bench
+   PICTURE: the glowing table, large, live
+   COLOUR and TYPE: dark stained birch ground, oak support, warm LED orange accent; Archivo
+   LAYOUT: stage first, controls below on phones, beside on wide screens */
+:root{color-scheme:dark;--bg:#17120f;--pane:#221b17;--pane2:#2c231e;--line:#3d322b;--ink:#f1e9df;--mute:#b4a596;--acc:#ff8a3d;--acc2:#3fd0d8}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+h1{font-size:clamp(24px,4vw,36px);line-height:1.05;margin:0;font-weight:800;text-wrap:balance}
+h2{font-size:16px;margin:0 0 10px;font-weight:600}
+.top{padding:18px max(4vw,14px) 8px;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline}
+.top p{margin:0;color:var(--mute);font-size:14px}
+.wrap{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px;padding:8px max(4vw,14px) 40px}
+@media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}}
+.stage{position:sticky;top:8px;align-self:start}
+@media(max-width:900px){.stage{position:relative;top:0}}
+.fig{position:relative;width:100%;aspect-ratio:1/1.05;background:#0b0908;border-radius:14px;overflow:hidden;border:1px solid var(--line)}
+.fig.wide{aspect-ratio:1.75/1}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+#gl{filter:blur(6px)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+.card{background:var(--pane);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+button,select,input[type=text]{font:inherit;font-size:15px;color:var(--ink);background:var(--pane2);border:1px solid var(--line);border-radius:8px;min-height:40px;padding:6px 12px}
+button{cursor:pointer}button:hover{border-color:var(--mute)}
+button.on,.chip.on{background:var(--acc);border-color:var(--acc);color:#1b120c}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
+.meters{display:grid;grid-template-columns:72px minmax(0,1fr);gap:4px 10px;align-items:center;font-size:13px;color:var(--mute);margin-top:10px}
+.m{height:6px;background:var(--pane2);border-radius:3px;overflow:hidden}.m i{display:block;height:100%;width:0;background:var(--acc)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.chip{min-height:34px;padding:4px 9px;font-size:13px;border-radius:999px}
+.chip.na{opacity:.55}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 10px}
+label.s{display:grid;grid-template-columns:minmax(0,1fr) 38px;gap:2px 8px;font-size:13px;color:var(--mute);align-items:center}
+label.s input{grid-column:1/-1;width:100%;accent-color:var(--acc)}
+label.s b{text-align:right;color:var(--ink);font-weight:600}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.seghead{display:flex;gap:8px;align-items:center;margin-bottom:6px}
+.seghead input{flex:1}
+.tag{font-size:12px;color:var(--mute)}
+.warn{font-size:13px;color:#ffc48f;margin:6px 0 0}
+textarea{width:100%;min-height:140px;background:#0f0c0a;color:#e8ddd0;border:1px solid var(--line);border-radius:8px;font:12px/1.4 ui-monospace,monospace;padding:10px}
+.note{font-size:13px;color:var(--mute);margin:6px 0 0}
+input[type=color]{width:44px;height:40px;border:1px solid var(--line);border-radius:8px;background:var(--pane2);padding:2px}
+@media (prefers-reduced-motion:reduce){#gl{filter:blur(4px)}}
+</style>
+</head>
+<body>
+<div class="top"><h1>Random Pulse efektilabor</h1><p>Proovi efektid siin läbi, siis vii valmis seadistus WLEDi.</p></div>
+<div class="wrap">
+ <div class="stage">
+  <div class="fig" id="fig"><canvas id="gl"></canvas><canvas id="cr"></canvas></div>
+  <div class="bar">
+   <button id="v0" class="on">Esikülg + äär</button><button id="v1">Kõik küljed</button>
+   <button id="cn">Kõik ribad</button>
+  </div>
+  <div class="card" style="margin-top:12px">
+   <h2>Muusika</h2>
+   <div class="row">
+    <select id="genre" aria-label="Žanr">
+     <option value="psy">Psytrance 145</option><option value="techno">Techno 130</option><option value="house">House 124</option><option value="dnb">Drum and bass 174</option><option value="amb">Ambient</option>
+    </select>
+    <button id="pp">Paus</button>
+    <label class="row tag" style="gap:6px">Oma lugu <input id="file" type="file" accept="audio/*" style="max-width:180px;font-size:13px"></label>
+   </div>
+   <div class="meters"><span>Bass</span><div class="m"><i id="m0"></i></div><span>Keskmised</span><div class="m"><i id="m1"></i></div><span>Kõrged</span><div class="m"><i id="m2"></i></div><span>Löök</span><div class="m"><i id="m3"></i></div></div>
+   <p class="note" id="amsg">Simuleeritud muusika. Oma helifaili valides kuulad ja näed seda päriselt.</p>
+  </div>
+ </div>
+ <div>
+  <div class="card"><h2>Valmis näited</h2><div class="chips" id="ex" style="margin-top:0"></div></div>
+  <div id="segs"></div>
+  <div class="row" style="margin-bottom:12px"><button id="add">Lisa segment</button><button id="clr">Tühjenda</button></div>
+  <div class="card">
+   <h2>Vii WLEDi</h2>
+   <div class="row" style="margin-bottom:8px"><select id="emode" aria-label="Kaardistus"><option value="test">Praegune ühendus: F02, F04, F13, äär</option><option value="full">Kõik ribad: uus kaardistus</option></select></div>
+   <div class="row"><button id="mk">Tee WLEDi seadistus</button><button id="lm">Tee ledmap</button><button id="cp">Kopeeri</button><span class="tag" id="cpm"></span></div>
+   <p class="note">"Kõik ribad" eeldab uut ledmapi (26 × 73), mille panen WLEDi, kui kõik ribad on ühendatud. Kopeeri tekst ja saada see mulle vestlusesse või kleebi WLEDis: Presets → lisa uus → võta linnuke "Use current state" ära → kleebi API command väljale.</p>
+   <div id="xw"></div>
+   <textarea id="out" readonly placeholder="Vajuta nuppu Tee WLEDi seadistus"></textarea>
+  </div>
+ </div>
+</div>
+<script>
+{
+const $=id=>document.getElementById(id);
+const PALS={
+ 'Põhivärv':{w:2,st:null},
+ Party:{w:6,st:[[0,85,0,171],[16,132,0,124],[32,181,0,75],[48,229,0,27],[64,232,23,0],[80,184,71,0],[96,171,119,0],[112,171,171,0],[128,171,85,0],[144,221,34,0],[160,242,0,14],[176,194,0,62],[192,143,0,113],[208,95,0,161],[224,47,0,208],[240,0,7,249],[255,85,0,171]]},
+ Rainbow:{w:11,st:[[0,255,0,0],[42,255,128,0],[85,255,255,0],[128,0,255,0],[170,0,128,255],[213,128,0,255],[255,255,0,0]]},
+ 'Retro Clown':{w:56,st:[[0,227,101,3],[117,194,18,19],[255,92,8,192]]},
+ Tiamat:{w:45,st:[[0,1,2,14],[33,2,5,35],[100,13,135,92],[120,43,255,193],[140,247,7,249],[160,193,17,208],[180,39,255,154],[200,4,213,236],[220,39,252,135],[240,193,213,253],[255,255,249,255]]},
+ 'Pink Candy':{w:61,st:[[0,255,255,255],[45,7,12,255],[112,227,1,127],[140,227,1,127],[155,255,255,255],[196,227,1,127],[255,45,1,99]]},
+ Icefire:{w:36,st:[[0,0,0,0],[59,0,9,45],[119,0,38,255],[150,42,171,255],[186,255,255,255],[204,255,190,60],[255,255,60,0]]},
+ 'Toxy Reaf':{w:58,st:[[0,1,221,53],[255,73,3,178]]},
+ Sunset:{w:13,st:[[0,120,0,0],[22,179,22,0],[51,255,104,0],[85,167,22,18],[135,100,0,103],[198,16,0,130],[255,0,0,160]]},
+ Magenta:{w:40,st:[[0,0,0,0],[42,0,0,45],[84,0,0,255],[127,42,0,255],[170,255,0,255],[212,255,55,255],[255,255,255,255]]}
+};
+for(const k in PALS){const p=PALS[k];if(!p.st)continue;const lut=new Float32Array(768);for(let i=0;i<256;i++){let a=p.st[0],b=p.st[p.st.length-1];for(let j=0;j<p.st.length-1;j++)if(i>=p.st[j][0]&&i<=p.st[j+1][0]){a=p.st[j];b=p.st[j+1];break}const f=b[0]===a[0]?0:(i-a[0])/(b[0]-a[0]);for(let c=0;c<3;c++)lut[i*3+c]=(a[c+1]+(b[c+1]-a[c+1])*f)/255}p.lut=lut}
+function pal(seg,idx){const p=PALS[seg.pal]||PALS.Party;if(!p.lut)return seg.rgb;const i=((Math.floor(idx)%256)+256)%256;return[p.lut[i*3],p.lut[i*3+1],p.lut[i*3+2]]}
+const FRONT=[["F01",55,30,700],["F02",93,40,598,88],["F03",141,30,820],["F04",179,40,860,130],["F05",227,40,660],["F06",275,30,780,118],["F07",313,30,700],["F08",351,40,820,124],["F09",399,30,860,130],["F10",437,40,780],["F11",485,40,598,88],["F12",533,30,660],["F13",571,40,820,122],["F14",619,40,700]];
+const SIDE=[["S01",61,30,780],["S02",99,40,660,98,"02"],["S03",147,30,820],["S04",185,40,700,104,"04"],["S05",233,30,598],["S06",271,40,780,118,"06"],["S07",319,30,700]];
+const CONN=new Set(["F02","F04","F13","TF","TL","TR"]);
+const PX=[],LINES={};
+function addLine(name,pts){LINES[name]=pts.map(p=>{p.s=name;PX.push(p);return PX.length-1})}
+FRONT.forEach(f=>{if(!f[4])return;const lx=f[1]+(f[2]===40?30.5:24),pts=[];for(let i=0;i<f[4];i++)pts.push({X:lx,Z:40+i*6.25+3,fx:f[1],fw:f[2],k:'F'});addLine(f[0],pts)});
+SIDE.forEach(s=>{if(!s[4])return;const ly=s[1]+(s[2]===40?30.5:24);['L','R'].forEach(sd=>{const pts=[];for(let i=0;i<s[4];i++)pts.push({X:sd==='L'?-ly:714+ly,Z:40+i*6.25+3,y:ly,sy0:s[1],sw:s[2],k:sd});addLine(sd+s[5],pts)})});
+{const a=[];for(let i=0;i<94;i++)a.push({X:657-i*600/93,Z:990,k:'TF',x:657-i*600/93});addLine('TF',a);
+ const b=[],c=[];for(let i=0;i<48;i++){const y=55+i*300/47;b.push({X:-y,Z:1000,y,k:'TL'});c.push({X:714+y,Z:1000,y,k:'TR'})}addLine('TL',b);addLine('TR',c)}
+const N=PX.length,R=new Float32Array(N),G=new Float32Array(N),B=new Float32Array(N);
+const STRIPS=['TF','TL','TR','F02','F04','F06','F08','F09','F11','F13','L02','L04','L06','R02','R04','R06'];
+const ZONES={k:'Kogu',a:'Alumine',m:'Keskmine',u:'Ülemine'};
+const FX={};
+const def=(name,o)=>{FX[name]=Object.assign({name,wled:null,ar:false,d2:false},o)};
+const fade=(b,a)=>{const m=Math.max(0,1-a);for(let i=0;i<b.length;i++)b[i]*=m};
+const put=(b,i,c,m)=>{if(i<0||i*3>=b.length)return;b[i*3]=c[0]*m;b[i*3+1]=c[1]*m;b[i*3+2]=c[2]*m};
+const addc=(b,i,c,m)=>{if(i<0||i*3>=b.length)return;b[i*3]=Math.min(1,b[i*3]+c[0]*m);b[i*3+1]=Math.min(1,b[i*3+1]+c[1]*m);b[i*3+2]=Math.min(1,b[i*3+2]+c[2]*m)};
+const shiftOut=(b,n)=>{const m=n>>1;for(let i=n-1;i>m;i--){b[i*3]=b[(i-1)*3];b[i*3+1]=b[(i-1)*3+1];b[i*3+2]=b[(i-1)*3+2]}for(let i=0;i<m;i++){b[i*3]=b[(i+1)*3];b[i*3+1]=b[(i+1)*3+1];b[i*3+2]=b[(i+1)*3+2]}};
+const tick=(st,dt,rate)=>{st.acc=(st.acc||0)+dt*rate;const k=Math.floor(st.acc);st.acc-=k;return Math.min(k,8)};
+def('Solid',{wled:0,f(s,st,b,n){for(let i=0;i<n;i++)put(b,i,s.rgb,1)}});
+def('Meteor',{wled:76,f(s,st,b,n,t,dt){for(let i=0;i<n;i++)if(Math.random()<0.55){const d=0.06+(255-s.ix)/255*0.3;b[i*3]*=1-d;b[i*3+1]*=1-d;b[i*3+2]*=1-d}
+ st.p=((st.p||Math.random()*n)+dt*(15+s.sx*0.7))%(n+12);const sz=Math.max(2,n/24|0);for(let j=0;j<sz;j++){const i=Math.floor(st.p)-j;if(i>=0&&i<n)put(b,i,pal(s,i*255/n+t*20),1)}}});
+def('Dissolve',{wled:18,f(s,st,b,n,t,dt){if(st.on===undefined){st.on=1;st.c=0;st.w=0}const k=1+Math.floor(s.ix/16);
+ for(let j=0;j<k;j++){const i=Math.random()*n|0;if(st.on)put(b,i,pal(s,Math.random()*255),1);else put(b,i,[0,0,0],0)}st.c+=k/n;if(st.c>2.5){st.w+=dt;if(st.w>0.3+(255-s.sx)/120){st.on^=1;st.c=0;st.w=0}}}});
+def('Rainbow',{wled:9,f(s,st,b,n,t){for(let i=0;i<n;i++)put(b,i,pal({pal:'Rainbow'},i*(s.ix/128+0.2)*255/n+t*(s.sx/3)),1)}});
+def('Juggle',{wled:64,f(s,st,b,n,t){fade(b,0.08+s.ix/2500);for(let j=0;j<8;j++){const p=(Math.sin(t*(0.4+s.sx/180)*(j+7)/7)*0.5+0.5)*(n-1);addc(b,Math.round(p),pal(s,j*32),0.9)}}});
+def('Colorwaves',{wled:67,f(s,st,b,n,t){for(let i=0;i<n;i++){const w=Math.sin(i/n*6.28*(1+s.ix/64)+t*(0.5+s.sx/60));put(b,i,pal(s,i*2+t*20+w*60),0.35+0.65*(w*0.5+0.5))}}});
+def('Plasma',{wled:97,f(s,st,b,n,t){for(let i=0;i<n;i++){const v=Math.sin(i*0.09*(0.4+s.ix/90)+t*(0.4+s.sx/80))+Math.sin(i*0.031-t*0.7);put(b,i,pal(s,v*64+t*15),0.5+0.5*Math.sin(v*2))}}});
+def('Pixelwave',{wled:129,ar:true,f(s,st,b,n,t,dt,a){const k=tick(st,dt,8+s.sx/3);for(let j=0;j<k;j++){shiftOut(b,n);put(b,n>>1,pal(s,t*60),Math.min(1,a.vol*s.ix/110))}fade(b,dt*0.6)}});
+def('Juggles',{wled:130,ar:true,f(s,st,b,n,t,dt,a){fade(b,0.13);const c=Math.floor(s.ix/32)+1;for(let j=0;j<c;j++){const p=(Math.sin(t*(s.sx/45+0.4)+j*1.7)*0.5+0.5)*(n-1);addc(b,Math.round(p),pal(s,t*70+j*25),Math.min(1,a.vol*1.4))}}});
+def('Gravimeter',{wled:132,ar:true,f(s,st,b,n,t,dt,a){fade(b,0.25);const lv=Math.min(1,a.vol*s.ix/100)*n;for(let i=0;i<lv;i++)put(b,i,pal(s,i*255/n),1);st.top=Math.max((st.top||0)-dt*(5+s.sx/4),lv);put(b,Math.min(n-1,Math.round(st.top)),[1,1,1],1)}});
+def('Gravcenter',{wled:156,ar:true,f(s,st,b,n,t,dt,a){fade(b,0.22);const m=n/2,lv=Math.min(1,a.vol*s.ix/100)*m;for(let i=0;i<lv;i++){const c=pal(s,i*255/m+t*10);put(b,Math.round(m+i),c,1);put(b,Math.round(m-i),c,1)}st.top=Math.max((st.top||0)-dt*(4+s.sx/5),lv);const c2=pal(s,180);put(b,Math.round(m+st.top),c2,1);put(b,Math.round(m-st.top),c2,1)}});
+def('Puddles',{wled:134,ar:true,f(s,st,b,n,t,dt,a){fade(b,0.03+(255-s.sx)/255*0.12);if(a.vol>0.12&&Math.random()<0.5){const p=Math.random()*n|0,sz=Math.floor(s.ix/16)+1,c=pal(s,Math.random()*255);for(let j=0;j<sz;j++)put(b,p+j,c,Math.min(1,a.vol*1.3))}}});
+def('Puddlepeak',{wled:144,ar:true,f(s,st,b,n,t,dt,a){fade(b,0.02+(255-s.sx)/255*0.1);if(a.peak){const p=Math.random()*n|0,sz=Math.floor(s.ix/16)+2,c=pal(s,t*90+Math.random()*60);for(let j=0;j<sz;j++)put(b,p+j,c,1)}}});
+def('Freqwave',{wled:137,ar:true,f(s,st,b,n,t,dt,a){const k=tick(st,dt,8+s.sx/3);for(let j=0;j<k;j++){shiftOut(b,n);put(b,n>>1,pal({pal:'Rainbow'},a.major*255),Math.min(1,a.vol*s.ix/110))}fade(b,dt*0.5)}});
+def('Freqpixels',{wled:141,ar:true,f(s,st,b,n,t,dt,a){fade(b,(2*s.sx-s.sx*s.sx/255)/255*0.45);const c=Math.floor(s.ix/32)+1;for(let j=0;j<c;j++)put(b,Math.random()*n|0,pal(s,s.ix+a.major*177),Math.min(1,a.vol*1.5))}});
+def('Blurz',{wled:163,ar:true,f(s,st,b,n,t,dt,a){fade(b,s.sx/255*0.35);const iv=(5+50*(255-s.sx)/Math.max(n,1))/1000,k=tick(st,dt,1/iv);for(let j=0;j<k;j++){st.bin=((st.bin||0)+1)%16;const f=a.fft[st.bin];put(b,Math.random()*n|0,pal(s,f*510),Math.min(1,f*2));const bl=s.ix/255*0.45;for(let i=1;i<n-1;i++)for(let c=0;c<3;c++)b[i*3+c]=b[i*3+c]*(1-bl)+(b[(i-1)*3+c]+b[(i+1)*3+c])*bl/2}}});
+def('DJ Light',{wled:159,ar:true,f(s,st,b,n,t,dt,a){const k=tick(st,dt,10+s.sx/3);for(let j=0;j<k;j++){shiftOut(b,n);const f=a.fft;put(b,n>>1,[Math.min(1,f[15]*1.6),Math.min(1,f[5]*1.3),Math.min(1,f[0]*1.3)],1)}fade(b,dt*0.4)}});
+def('Ripple Peak',{wled:148,ar:true,f(s,st,b,n,t,dt,a){fade(b,0.18);st.r=st.r||[];if(a.peak&&st.r.length<Math.floor(s.ix/16)+1)st.r.push({p:Math.random()*n|0,d:0,c:pal(s,Math.random()*255)});st.r.forEach(r=>{r.d+=dt*(20+s.sx/3);const m=Math.max(0,1-r.d/(n/3+8));put(b,Math.round(r.p+r.d),r.c,m);put(b,Math.round(r.p-r.d),r.c,m)});st.r=st.r.filter(r=>r.d<n/3+8)}});
+def('GEQ',{wled:139,ar:true,d2:true,f2(s,st,ps,t,dt,a){st.pk=st.pk||new Float32Array(16);for(let k=0;k<16;k++)st.pk[k]=Math.max(st.pk[k]-dt*(0.2+s.sx/400),a.fft[k]);ps.forEach(p=>{const k=Math.min(15,p.u*16|0);if(p.v<a.fft[k])put2(p.i,pal(s,k*16),1);else if(Math.abs(p.v-st.pk[k])<0.02)put2(p.i,[1,1,1],0.9)})}});
+def('Funky Plank',{wled:160,ar:true,d2:true,f2(s,st,ps,t,dt,a){const H=48;if(!st.g){st.g=[];for(let r=0;r<H;r++)st.g.push(new Float32Array(48))}const k=tick(st,dt,6+s.sx/6);for(let j=0;j<k;j++){st.g.pop();const row=new Float32Array(48);for(let x=0;x<16;x++){const c=pal(s,x*16),v=Math.min(1,a.fft[x]*1.5);row[x*3]=c[0]*v;row[x*3+1]=c[1]*v;row[x*3+2]=c[2]*v}st.g.unshift(row)}ps.forEach(p=>{const r=st.g[Math.min(H-1,Math.floor((1-p.v)*H))],x=Math.min(15,p.u*16|0);put2(p.i,[r[x*3],r[x*3+1],r[x*3+2]],1)})}});
+def('Waverly',{wled:165,ar:true,d2:true,f2(s,st,ps,t,dt,a){ps.forEach(p=>{const nz=0.5+0.5*Math.sin(p.u*9+t*1.3)*Math.cos(p.u*4-t*0.7),h=Math.min(1,a.vol*s.ix/70)*nz;if(Math.abs(p.v-0.5)<h/2)put2(p.i,pal(s,p.v*255+t*25),1-Math.abs(p.v-0.5)/(h/2+0.01)*0.6)})}});
+def('Lööklained (ainult siin)',{ar:true,d2:true,f2(s,st,ps,t,dt,a){st.w=st.w||[];if(a.peak)st.w.push({r:0,h:Math.random()*255});st.w.forEach(w=>w.r+=dt*(0.4+s.sx/300));st.w=st.w.filter(w=>w.r<1.6);ps.forEach(p=>{let m=0,c=null;st.w.forEach(w=>{const d=Math.hypot(p.u-0.5,(p.v-0.45)*0.8)-w.r,e=Math.exp(-(d*d)/0.002)*(1-w.r/1.6);if(e>m){m=e;c=pal(s,w.h+p.v*60)}});if(c)put2(p.i,c,Math.min(1,m*1.3))})}});
+def('Nooled (ainult siin)',{ar:true,d2:true,f2(s,st,ps,t,dt,a){st.w=st.w||[];if(a.peak)st.w.push({z:-0.2,h:Math.random()*255});st.w.forEach(w=>w.z+=dt*(0.3+s.sx/400+a.mid*0.4));st.w=st.w.filter(w=>w.z<1.4);ps.forEach(p=>{const cz=p.v-Math.abs(p.u-0.5)*0.8;st.w.forEach(w=>{const d=cz-w.z,e=Math.exp(-(d*d)/0.0015);if(e>0.02)add2(p.i,pal(s,w.h+Math.abs(p.u-0.5)*200),e)})})}});
+const smooth=x=>x<=0?0:x>=1?1:x*x*(3-2*x);
+def('Topeltlained (ainult siin)',{ar:true,d2:true,f2(s,st,ps,t,dt,a){st.w=st.w||[];st.k=st.k||0;if(a.peak){st.k++;st.w.push({cx:[0.15,0.85,0.5][st.k%3],cy:0.3+Math.random()*0.35,r:0,h:(st.k*61)%256})}
+ st.w.forEach(w=>w.r+=dt*(0.5+s.sx/250));st.w=st.w.filter(w=>w.r<2.2);const wd=0.03+s.ix/255*0.07;
+ ps.forEach(p=>st.w.forEach(w=>{const d=Math.hypot((p.u-w.cx)*p.asp,p.v-w.cy)-w.r,e=Math.exp(-(d*d)/(wd*wd))*(1-w.r/2.2);if(e>0.02)add2(p.i,pal(s,w.h+p.v*50),e)}))}});
+def('Kastlained (ainult siin)',{ar:true,d2:true,f2(s,st,ps,t,dt,a){st.w=st.w||[];st.c=(st.c||0)-dt;if(a.peak)st.w.push({r:0,h:Math.random()*255,m:1,wd:0.05});
+ if(a.fft[14]>0.55&&st.c<=0){st.w.push({r:0,h:200,m:0.45,wd:0.015});st.c=0.12}st.w.forEach(w=>w.r+=dt*(0.45+s.sx/300));st.w=st.w.filter(w=>w.r<1.6);
+ ps.forEach(p=>{const dx=Math.abs(p.u-0.5)*p.asp,dz=Math.abs(p.v-0.5)*(1+s.ix/255);const q=Math.max(dx,dz);st.w.forEach(w=>{const d=q-w.r,e=Math.exp(-(d*d)/(w.wd*w.wd))*w.m*(1-w.r/1.6);if(e>0.02)add2(p.i,pal(s,w.h+q*120),e)})})}});
+def('Spiraal (ainult siin)',{ar:true,d2:true,f2(s,st,ps,t,dt,a){st.rot=(st.rot||0)+dt*(0.6+s.sx/90+a.mid*3);st.f=a.peak?1:Math.max(0,(st.f||0)-dt*3);const arms=2+Math.round(s.ix/64);
+ ps.forEach(p=>{const dx=(p.u-0.5)*p.asp,dz=p.v-0.5,th=Math.atan2(dz,dx),r=Math.hypot(dx,dz),v=Math.sin(arms*th+r*9-st.rot*2.2);const w=0.55-st.f*0.35,e=smooth((v-w)/(1-w));
+  if(e>0.01)put2(p.i,pal(s,th/6.283*255+st.rot*15),e*(0.3+0.7*Math.min(1,a.vol*1.2+st.f*0.6)))})}});
+def('Radar (ainult siin)',{ar:true,d2:true,f2(s,st,ps,t,dt,a){st.ph=((st.ph||0)+dt*(1.2+s.sx/60))%(Math.PI*2);st.w=st.w||[];if(a.peak)st.w.push({r:0});st.w.forEach(w=>w.r+=dt*0.9);st.w=st.w.filter(w=>w.r<1.5);const tl=0.4+s.ix/255*2.5;
+ ps.forEach(p=>{const dx=(p.u-0.5)*p.asp,dz=p.v-0.45,th=Math.atan2(dz,dx);let b=st.ph-th;b=((b%6.283)+6.283)%6.283;const e=Math.exp(-b/tl*2.5)*(0.25+0.75*Math.min(1,a.vol*1.3));if(e>0.02)put2(p.i,pal(s,th/6.283*255),e);
+  const r=Math.hypot(dx,dz);st.w.forEach(w=>{const d=r-w.r,e2=Math.exp(-(d*d)/0.0016)*(1-w.r/1.5);if(e2>0.02)add2(p.i,[1,1,1],e2*0.9)})})}});
+def('Ristlained (ainult siin)',{ar:true,d2:true,f2(s,st,ps,t,dt,a){st.x=st.x||[];st.z=st.z||[];st.k=(st.k||0);if(a.peak){st.k++;if(st.k%2)st.x.push({p:0,h:Math.random()*255});else st.z.push({p:0,h:Math.random()*255})}
+ const sp=0.35+s.sx/350;st.x.forEach(w=>w.p+=dt*sp);st.z.forEach(w=>w.p+=dt*sp*1.4);st.x=st.x.filter(w=>w.p<0.6);st.z=st.z.filter(w=>w.p<1.2);const wd=0.012+s.ix/255*0.04;
+ ps.forEach(p=>{st.x.forEach(w=>{const d=Math.min(Math.abs(p.u-w.p),Math.abs(p.u-(1-w.p))),e=Math.exp(-(d*d)/(wd*wd))*(1-w.p/0.6);if(e>0.02)add2(p.i,pal(s,w.h+p.v*80),e)});
+  st.z.forEach(w=>{const d=p.v-w.p,e=Math.exp(-(d*d)/(wd*wd*1.5))*(1-w.p/1.2);if(e>0.02)add2(p.i,pal(s,w.h+128+p.u*60),e)})})}});
+def('Südamelöök (ainult siin)',{ar:true,d2:true,f2(s,st,ps,t,dt,a){st.e=a.peak?1:(st.e||0)*Math.exp(-dt*(3+s.sx/40));st.h=((st.h||0)+dt*10+(a.peak?25:0))%256;const R0=(1-st.e)*0.9+0.05;
+ ps.forEach(p=>{const r=Math.hypot((p.u-0.5)*p.asp,p.v-0.48),core=Math.exp(-r*(3+s.ix/30))*st.e,ring=Math.exp(-((r-R0)**2)/0.004)*st.e*0.8,base=Math.exp(-r*2)*a.vol*0.25;const e=core+ring+base;if(e>0.02)put2(p.i,pal(s,st.h+r*120),Math.min(1,e))})}});
+def('Tähetolm (ainult siin)',{ar:true,d2:true,f2(s,st,ps,t,dt,a){st.p=st.p||[];if(a.peak){const n=10+Math.floor(s.ix/8),h=Math.random()*255;for(let k=0;k<n;k++){const an=Math.random()*6.283,v=0.25+Math.random()*(0.5+s.sx/250);st.p.push({x:0,z:0,vx:Math.cos(an)*v,vz:Math.sin(an)*v,l:1,h:h+Math.random()*40})}}
+ st.p.forEach(q=>{q.x+=q.vx*dt;q.z+=q.vz*dt;q.vz-=dt*0.15;q.l-=dt*0.55});st.p=st.p.filter(q=>q.l>0);if(st.p.length>220)st.p.splice(0,st.p.length-220);
+ ps.forEach(p=>{const X=(p.u-0.5)*p.asp,Z=p.v-0.45;let br=0,c=null;for(const q of st.p){const d=(X-q.x)**2+(Z-q.z)**2;if(d<0.003){const e=Math.exp(-d/0.0007)*q.l;if(e>br){br=e;c=q.h}}}if(c!==null)add2(p.i,pal(s,c),Math.min(1,br*1.4))})}});
+const frac=x=>x-Math.floor(x);const TT=(st,dt,k)=>(st.T=(st.T||0)+dt*k);
+def('Mandala (ilma helita)',{d2:true,f2(s,st,ps,t,dt){const T=TT(st,dt,0.15+s.sx/150),n=4+Math.round(s.ix/42);
+ ps.forEach(p=>{const X=(p.u-0.5)*p.asp,Z=p.v-0.5,r=Math.hypot(X,Z),th=Math.atan2(Z,X)+T*0.3,f=Math.abs(frac(th*n/6.283)-0.5);
+  const v=Math.sin(r*14-T*2)*Math.cos(f*9+r*6+T)+0.5*Math.sin(r*5+T*0.7);const e=smooth((v+0.15)/0.95);if(e>0.01)put2(p.i,pal(s,r*220+f*140+T*18),e)})}});
+def('Hüpnoosiringid (ilma helita)',{d2:true,f2(s,st,ps,t,dt){const bpm=90+s.sx*0.3;st.b=(st.b||0)+dt*bpm/60;const bp=frac(st.b),bar=Math.floor(st.b/4),T=TT(st,dt,0.5);const k=4+s.ix/40,pulse=Math.exp(-bp*5);
+ ps.forEach(p=>{const X=(p.u-0.5)*p.asp,Z=(p.v-0.5)*1.25,r=Math.hypot(X,Z),q=r*k-st.b*0.5,v=frac(q),e=Math.exp(-((v-0.5)**2)/0.03)*(0.45+0.55*pulse);
+  if(e>0.02)put2(p.i,pal(s,Math.floor(q)*47+bar*31+T*8),e)})}});
+def('Vedel fraktaal (ilma helita)',{d2:true,f2(s,st,ps,t,dt){const T=TT(st,dt,0.2+s.sx/160),sc=1+s.ix/80;
+ ps.forEach(p=>{const x=(p.u-0.5)*p.asp*3*sc,z=(p.v-0.5)*3*sc,q0=Math.sin(x*1.7+T),q1=Math.cos(z*1.3-T*0.8),w=Math.sin(x*2.1+q0*2.2+T*0.5)+Math.cos(z*1.9+q1*2.2-T*0.6),v=Math.sin(w*2+T);
+  put2(p.i,pal(s,v*110+128+T*14),0.25+0.75*smooth(v*0.5+0.5))})}});
+def('Moiree (ilma helita)',{d2:true,f2(s,st,ps,t,dt){const T=TT(st,dt,0.15+s.sx/200),f=18+s.ix/6,a=T*0.21,b=-T*0.17+0.8;
+ ps.forEach(p=>{const X=(p.u-0.5)*p.asp,Z=p.v-0.5,g1=Math.sin((X*Math.cos(a)+Z*Math.sin(a))*f),g2=Math.sin((X*Math.cos(b)+Z*Math.sin(b))*f*1.07),m=g1*g2;
+  const e=smooth(m*1.6);if(e>0.01)put2(p.i,pal(s,T*25+Math.atan2(Z,X)*40+m*60),e)})}});
+def('Ussid (ilma helita)',{d2:true,f2(s,st,ps,t,dt){const T=TT(st,dt,0.35+s.sx/170),k=3+Math.floor(s.ix/64),L=26;st.h=st.h||[];
+ for(let i=0;i<k;i++){const ph=i*2.1;const x=0.5+0.46*Math.sin(T*(0.9+i*0.23)+ph),z=0.5+0.42*Math.sin(T*(1.3+i*0.17)+ph*1.7);st.h[i]=st.h[i]||[];st.h[i].unshift([x,z]);if(st.h[i].length>L)st.h[i].pop()}
+ ps.forEach(p=>{let br=0,c=0;for(let i=0;i<k;i++){const H=st.h[i];for(let j=0;j<H.length;j+=2){const dx=(p.u-H[j][0])*p.asp,dz=p.v-H[j][1],d=dx*dx+dz*dz;if(d<0.006){const e=Math.exp(-d/0.0012)*(1-j/L);if(e>br){br=e;c=i*70+j*3+T*10}}}}if(br>0.02)put2(p.i,pal(s,c),Math.min(1,br*1.3))})}});
+def('Tempojooks (ilma helita)',{d2:true,f2(s,st,ps,t,dt){const bpm=90+s.sx*0.3;st.b=(st.b||0)+dt*bpm/60;const bi=Math.floor(st.b),bp=frac(st.b),SEQ=[0,5,2,7,4,1,6,3],sec=SEQ[bi%8],nS=8,col=Math.floor(bi/4)*64,strobe=(bi%16===15);
+ ps.forEach(p=>{const si=Math.min(nS-1,Math.floor(p.u*nS));let e=0;if(si===sec)e=Math.exp(-bp*2.5)*(p.v<bp*1.5?1:0.25);const prev=SEQ[(bi+7)%8];if(si===prev)e=Math.max(e,0.35*Math.exp(-(bp+1)*2.5));
+  if(strobe&&frac(st.b*4)<0.35)e=Math.max(e,0.9);if(e>0.02)put2(p.i,strobe?[1,1,1]:pal(s,col+si*18+(s.ix/2)),e)})}});
+def('Virmalised (ilma helita)',{d2:true,f2(s,st,ps,t,dt){const T=TT(st,dt,0.2+s.sx/180),w=0.06+s.ix/255*0.18;
+ ps.forEach(p=>{const X=(p.u-0.5)*p.asp,c=0.58+0.22*Math.sin(X*1.6+T*0.5)+0.09*Math.sin(X*4.3-T*0.9),d=p.v-c,ray=0.5+0.5*Math.sin(X*11+T*2.3+Math.sin(X*3-T));
+  const e=Math.exp(-(d*d)/(w*w))*(0.35+0.65*ray)+(d<0&&d>-0.35?Math.exp(d*6)*0.25*ray:0);if(e>0.02)put2(p.i,pal(s,p.v*170+X*30+T*10),Math.min(1,e))})}});
+const stripsOf=(st,ps)=>{if(!st.list){const m={};ps.forEach(p=>{(m[p.s]=m[p.s]||[]).push(p.u)});st.list=Object.keys(m);st.cx={};st.list.forEach(k=>st.cx[k]=m[k].reduce((x,y)=>x+y,0)/m[k].length);st.f={}}return st.list};
+const hatStrobe=(st,a,dt,list)=>{st.hc=(st.hc||0)-dt;if(a.fft[13]>0.6&&st.hc<=0){const k=list[Math.random()*list.length|0];if(!st.f[k]||st.f[k].e<0.3)st.f[k]={e:0.5,c:[1,1,1]};st.hc=0.09}};
+def('Löögijooks (heliga)',{ar:true,d2:true,f2(s,st,ps,t,dt,a){const L=stripsOf(st,ps);st.hist=st.hist||[];st.ci=st.ci||0;const dec=5+s.sx/14;for(const k in st.f)st.f[k].e*=Math.exp(-dt*dec);
+ if(a.peak){const n=1+Math.floor(s.ix/86);for(let j=0;j<n;j++){let k,tr=0;do{k=L[Math.random()*L.length|0];tr++}while(st.hist.includes(k)&&tr<25);st.hist.push(k);if(st.hist.length>Math.min(6,L.length-1))st.hist.shift();st.ci+=1+Math.floor(Math.random()*2);st.f[k]={e:1,c:pal(s,st.ci*97)}}}
+ hatStrobe(st,a,dt,L);ps.forEach(p=>{const f=st.f[p.s];if(f&&f.e>0.02)put2(p.i,f.c,f.e)})}});
+def('Strobo-värvid (heliga)',{ar:true,d2:true,f2(s,st,ps,t,dt,a){const L=stripsOf(st,ps);st.n=st.n||0;const dec=8+s.sx/10;for(const k in st.f)st.f[k].e*=Math.exp(-dt*dec);
+ if(a.peak){st.n++;const base=st.n*41,ord=L.slice().sort((x,y)=>st.cx[x]-st.cx[y]),mode=st.n%4;ord.forEach((k,j)=>{if(mode===1&&j%2)return;if(mode===3&&j%2===0)return;st.f[k]={e:1,c:pal(s,base+j*256/ord.length*(1+s.ix/255))}})}
+ hatStrobe(st,a,dt,L);ps.forEach(p=>{const f=st.f[p.s];if(f&&f.e>0.02)put2(p.i,f.c,f.e)})}});
+def('Bassisambad (heliga)',{ar:true,d2:true,f2(s,st,ps,t,dt,a){const L=stripsOf(st,ps);st.prev=st.prev||{};st.h=((st.h||0)+dt*6+(a.peak?30:0))%256;const dec=6+s.sx/12,thr=0.3+(255-s.ix)/255*0.35;for(const k in st.f)st.f[k].e*=Math.exp(-dt*dec);
+ L.forEach(k=>{const b=Math.min(15,Math.round(Math.abs(st.cx[k]-0.5)*2*15)),lv=a.fft[b],pv=st.prev[k]||0;if(lv>thr&&lv>pv+0.04)st.f[k]={e:Math.min(1,0.5+lv),c:pal(s,b*16+st.h)};st.prev[k]=lv});
+ ps.forEach(p=>{const f=st.f[p.s];if(f&&f.e>0.02)put2(p.i,f.c,f.e)})}});
+let OUT=null;const put2=(i,c,m)=>{OUT[i*3]=c[0]*m;OUT[i*3+1]=c[1]*m;OUT[i*3+2]=c[2]*m};const add2=(i,c,m)=>{OUT[i*3]=Math.min(1,OUT[i*3]+c[0]*m);OUT[i*3+1]=Math.min(1,OUT[i*3+1]+c[1]*m);OUT[i*3+2]=Math.min(1,OUT[i*3+2]+c[2]*m)};
+let segs=[];let uid=1;
+function mkSeg(o){return Object.assign({id:uid++,n:'Segment',full:false,strips:['F02'],zone:'k',fx:'Freqpixels',pal:'Party',col:'#ff2a7a',sx:160,ix:200,bri:255,rev:false,st:{}},o)}
+function zoneIdx(name,z){const L=LINES[name];if(!L)return[];const n=L.length;if(z==='k')return L.slice();const a=Math.floor(n/3),b=Math.floor(2*n/3);return z==='a'?L.slice(0,a):z==='m'?L.slice(a,b):L.slice(b)}
+function hexrgb(h){const v=parseInt(h.slice(1),16);return[(v>>16&255)/255,(v>>8&255)/255,(v&255)/255]}
+const EX={
+ 'Psy sädemed':()=>[mkSeg({n:'Ülemine äär',strips:['TF','TL','TR'],fx:'Freqpixels',pal:'Tiamat',sx:185,ix:255}),mkSeg({n:'Esikülg A',strips:['F02','F06','F09','F13'],fx:'Freqpixels',pal:'Retro Clown',sx:195,ix:255}),mkSeg({n:'Esikülg B',strips:['F04','F08','F11'],fx:'Blurz',pal:'Pink Candy',sx:175,ix:80}),mkSeg({n:'Küljed',strips:['L02','L04','L06','R02','R04','R06'],fx:'Freqpixels',pal:'Party',sx:165,ix:230})],
+ 'Kauged lõigud':()=>[mkSeg({n:'Ülemine äär',strips:['TF','TL','TR'],fx:'Blurz',pal:'Tiamat',sx:120,ix:150}),mkSeg({n:'Paar A ülal',strips:['F02','F09','L04'],zone:'u',fx:'Pixelwave',pal:'Party',sx:170,ix:225,rev:true}),mkSeg({n:'Paar A all',strips:['F13','F06','R04'],zone:'a',fx:'Pixelwave',pal:'Party',sx:170,ix:225}),mkSeg({n:'Paar B',strips:['F13','F04','L06','R02'],zone:'m',fx:'Gravcenter',pal:'Toxy Reaf',sx:110,ix:170}),mkSeg({n:'Laigud',strips:['F02','F04','F08','F11','R06','L02'],zone:'a',fx:'Puddlepeak',pal:'Retro Clown',sx:70,ix:200}),mkSeg({n:'Lained',strips:['F06','F08','F11','F09','R06','L02'],zone:'u',fx:'Freqwave',pal:'Icefire',sx:150,ix:180})],
+ 'GEQ kogu laud':()=>[mkSeg({n:'Kogu laud',full:true,fx:'GEQ',pal:'Rainbow',sx:200,ix:180})],
+ 'Meteor sulandus':()=>[mkSeg({n:'Püstised',strips:['F02','F04','F06','F08','F09','F11','F13','L02','L04','L06','R02','R04','R06'],fx:'Meteor',pal:'Party',sx:120,ix:140}),mkSeg({n:'Ülemine äär',strips:['TF','TL','TR'],fx:'Meteor',pal:'Tiamat',sx:180,ix:120})],
+ 'Bass ja sädemed':()=>[mkSeg({n:'Püstised',strips:['F02','F04','F06','F08','F09','F11','F13','L02','L04','L06','R02','R04','R06'],fx:'Gravcenter',pal:'Party',sx:140,ix:170}),mkSeg({n:'Ülemine äär',strips:['TF','TL','TR'],fx:'Blurz',pal:'Pink Candy',sx:150,ix:120})],
+ 'Lööklained':()=>[mkSeg({n:'Kogu laud',full:true,fx:'Lööklained (ainult siin)',pal:'Party',sx:150,ix:200})],
+ 'Lööklained + tähetolm':()=>[mkSeg({n:'Lained',full:true,fx:'Lööklained (ainult siin)',pal:'Party',sx:150,ix:200}),mkSeg({n:'Tähetolm',full:true,fx:'Tähetolm (ainult siin)',pal:'Pink Candy',sx:160,ix:180})],
+ 'Spiraal ja südamelöök':()=>[mkSeg({n:'Spiraal',full:true,fx:'Spiraal (ainult siin)',pal:'Tiamat',sx:110,ix:128,bri:200}),mkSeg({n:'Süda',full:true,fx:'Südamelöök (ainult siin)',pal:'Retro Clown',sx:120,ix:120})],
+ 'Radar ja ristlained':()=>[mkSeg({n:'Radar',full:true,fx:'Radar (ainult siin)',pal:'Icefire',sx:140,ix:150,bri:210}),mkSeg({n:'Ristlained',full:true,fx:'Ristlained (ainult siin)',pal:'Party',sx:160,ix:120})],
+ 'Topeltlained':()=>[mkSeg({n:'Kogu laud',full:true,fx:'Topeltlained (ainult siin)',pal:'Party',sx:150,ix:160})],
+ 'Kastlained':()=>[mkSeg({n:'Kogu laud',full:true,fx:'Kastlained (ainult siin)',pal:'Retro Clown',sx:150,ix:120})],
+ 'Löögijooks':()=>[mkSeg({n:'Löögijooks',full:true,fx:'Löögijooks (heliga)',pal:'Rainbow',sx:120,ix:120})],
+ 'Strobo-värvid':()=>[mkSeg({n:'Strobo',full:true,fx:'Strobo-värvid (heliga)',pal:'Party',sx:150,ix:128})],
+ 'Bassisambad':()=>[mkSeg({n:'Sambad',full:true,fx:'Bassisambad (heliga)',pal:'Rainbow',sx:120,ix:150})],
+ 'Löögijooks + lööklained':()=>[mkSeg({n:'Lained',full:true,fx:'Lööklained (ainult siin)',pal:'Tiamat',sx:150,ix:200,bri:170}),mkSeg({n:'Löögijooks',full:true,fx:'Löögijooks (heliga)',pal:'Rainbow',sx:130,ix:180})],
+ 'Mandala':()=>[mkSeg({n:'Mandala',full:true,fx:'Mandala (ilma helita)',pal:'Tiamat',sx:110,ix:128})],
+ 'Hüpnoosiringid 145':()=>[mkSeg({n:'Ringid',full:true,fx:'Hüpnoosiringid (ilma helita)',pal:'Party',sx:183,ix:120})],
+ 'Vedel fraktaal':()=>[mkSeg({n:'Fraktaal',full:true,fx:'Vedel fraktaal (ilma helita)',pal:'Retro Clown',sx:100,ix:90})],
+ 'Moiree':()=>[mkSeg({n:'Moiree',full:true,fx:'Moiree (ilma helita)',pal:'Pink Candy',sx:120,ix:120})],
+ 'Ussid':()=>[mkSeg({n:'Ussid',full:true,fx:'Ussid (ilma helita)',pal:'Party',sx:150,ix:200})],
+ 'Ussid üle mandala':()=>[mkSeg({n:'Mandala',full:true,fx:'Mandala (ilma helita)',pal:'Tiamat',sx:80,ix:170,bri:110}),mkSeg({n:'Ussid',full:true,fx:'Ussid (ilma helita)',pal:'Retro Clown',sx:150,ix:160})],
+ 'Tempojooks 145':()=>[mkSeg({n:'Tempojooks',full:true,fx:'Tempojooks (ilma helita)',pal:'Party',sx:183,ix:100})],
+ 'Virmalised':()=>[mkSeg({n:'Virmalised',full:true,fx:'Virmalised (ilma helita)',pal:'Tiamat',sx:110,ix:120})],
+ 'Psy diagonaalid':()=>{const F=['F02','F04','F06','F08','F09','F11','F13'],Z=['a','m','u'],L=[{fx:'Pixelwave',pal:'Party',sx:[175,165,185],ix:225,n:'Löök'},{fx:'Puddlepeak',pal:'Retro Clown',sx:[60,80,70],ix:210,n:'Välgud'},{fx:'Freqpixels',pal:'Pink Candy',sx:[190,170,200],ix:240,n:'Sädemed'}],out=[];
+  L.forEach((l,li)=>Z.forEach((z,zi)=>{const st=F.filter((f,fi)=>(fi+zi)%3===li);if(st.length)out.push(mkSeg({n:l.n+' '+ZONES[z].toLowerCase(),strips:st,zone:z,fx:l.fx,pal:l.pal,sx:l.sx[zi],ix:l.ix,rev:l.fx==='Pixelwave'&&z==='u'}))}));
+  return [mkSeg({n:'Ülemised küljed',strips:['TL','TR'],fx:'Gravcenter',pal:'Tiamat',sx:120,ix:180}),mkSeg({n:'Esiäär',strips:['TF'],fx:'Freqwave',pal:'Rainbow',sx:170,ix:200})].concat(out,
+   [mkSeg({n:'Küljed esimesed',strips:['L02','R02'],fx:'Blurz',pal:'Icefire',sx:150,ix:120}),mkSeg({n:'Küljed keskmised',strips:['L04','R04'],fx:'Gravcenter',pal:'Toxy Reaf',sx:110,ix:170}),mkSeg({n:'Küljed tagumised',strips:['L06','R06'],fx:'Meteor',pal:'Party',sx:90,ix:150})])}
+};
+function save(){try{localStorage.setItem('rp-lab',JSON.stringify(segs.map(s=>Object.assign({},s,{st:undefined}))))}catch(e){}}
+function load(){try{const v=JSON.parse(localStorage.getItem('rp-lab')||'null');if(Array.isArray(v)&&v.length){segs=v.map(o=>mkSeg(Object.assign({},o,{st:{}})));return true}}catch(e){}return false}
+const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function opts(list,cur){return list.map(k=>`<option${k===cur?' selected':''} value="${esc(k)}">${esc(k)}</option>`).join('')}
+function renderSegs(){$('segs').innerHTML=segs.map((s,j)=>`<div class="card" data-id="${s.id}">
+ <div class="seghead"><input type="text" data-k="n" value="${esc(s.n)}" aria-label="Segmendi nimi"><button data-act="del" aria-label="Kustuta segment">Kustuta</button></div>
+ <div class="chips"><button class="chip${s.full?' on':''}" data-act="full">Kogu laud (2D)</button>${STRIPS.map(k=>`<button class="chip${!s.full&&s.strips.includes(k)?' on':''}${CONN.has(k)?'':' na'}" data-act="st" data-s="${k}">${k}</button>`).join('')}</div>
+ <div class="grid2" style="margin:8px 0">
+  <select data-k="fx" aria-label="Efekt">${opts(Object.keys(FX),s.fx)}</select>
+  <select data-k="zone" aria-label="Riba osa"${s.full?' disabled':''}>${Object.entries(ZONES).map(([k,v])=>`<option value="${k}"${k===s.zone?' selected':''}>${v}</option>`).join('')}</select>
+  <select data-k="pal" aria-label="Palett">${opts(Object.keys(PALS),s.pal)}</select>
+  <div class="row"><input type="color" data-k="col" value="${esc(s.col)}" aria-label="Põhivärv"><label class="row tag" style="gap:4px"><input type="checkbox" data-k="rev"${s.rev?' checked':''}> Tagurpidi</label></div>
+  <label class="s">Kiirus <b>${s.sx}</b><input type="range" min="0" max="255" step="1" data-k="sx" value="${s.sx}"></label>
+  <label class="s">Intensiivsus <b>${s.ix}</b><input type="range" min="0" max="255" step="1" data-k="ix" value="${s.ix}"></label>
+  <label class="s">Heledus <b>${s.bri}</b><input type="range" min="0" max="255" step="1" data-k="bri" value="${s.bri}"></label>
+  <div class="tag" style="align-self:center">${FX[s.fx]&&FX[s.fx].wled===null?'Ainult simulatsioonis':(FX[s.fx]&&FX[s.fx].ar?'Reageerib helile':'Helist sõltumatu')}${FX[s.fx]&&FX[s.fx].d2?' · 2D':''}</div>
+ </div></div>`).join('')||'<div class="card tag">Segmente pole. Vali näide või lisa segment.</div>'}
+$('segs').addEventListener('input',e=>{const c=e.target.closest('.card');if(!c)return;const s=segs.find(x=>x.id==c.dataset.id),k=e.target.dataset.k;if(!s||!k)return;
+ if(k==='rev')s.rev=e.target.checked;else if(['sx','ix','bri'].includes(k)){s[k]=+e.target.value;e.target.previousElementSibling.textContent=s[k]}else s[k]=e.target.value;
+ if(k==='fx'||k==='zone'){s.st={};renderSegs()}save()});
+$('segs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const c=b.closest('.card'),s=segs.find(x=>x.id==c.dataset.id);if(!s)return;
+ if(b.dataset.act==='del')segs=segs.filter(x=>x!==s);
+ if(b.dataset.act==='full'){s.full=!s.full;s.st={}}
+ if(b.dataset.act==='st'){s.full=false;const k=b.dataset.s;s.strips=s.strips.includes(k)?s.strips.filter(x=>x!==k):s.strips.concat(k);s.st={}}
+ renderSegs();save()});
+$('add').onclick=()=>{segs.push(mkSeg({n:'Segment '+(segs.length+1)}));renderSegs();save()};
+$('clr').onclick=()=>{segs=[];renderSegs();save()};
+const EXG=[['Ruumilised, heliga',['Löögijooks','Strobo-värvid','Bassisambad','Löögijooks + lööklained','Lööklained','Lööklained + tähetolm','Topeltlained','Kastlained','Spiraal ja südamelöök','Radar ja ristlained']],['Ruumilised, ilma helita',['Mandala','Hüpnoosiringid 145','Vedel fraktaal','Moiree','Ussid','Ussid üle mandala','Tempojooks 145','Virmalised']],['WLEDi efektidega (saab kohe WLEDi viia)',['Psy diagonaalid','Psy sädemed','Kauged lõigud','GEQ kogu laud','Meteor sulandus','Bass ja sädemed']]];
+$('ex').innerHTML=EXG.map(([h,ks])=>`<div class="tag" style="width:100%;margin-top:6px">${esc(h)}</div>`+ks.filter(k=>EX[k]).map(k=>`<button class="chip" data-ex="${esc(k)}">${esc(k)}</button>`).join('')).join('');
+$('ex').onclick=e=>{const b=e.target.closest('button');if(!b)return;segs=EX[b.dataset.ex]();renderSegs();save()};
+const A={vol:0,mid:0,fft:new Float32Array(16),peak:false,major:0,bl:0};
+let genre='psy',playing=true,an=null,fd=null,aEl=null,mx=new Float32Array(16).fill(0.05),pkCool=0,avgB=0.2,lastBeat=-1,simT=0;
+const G0={psy:{bpm:145},techno:{bpm:130},house:{bpm:124},dnb:{bpm:174},amb:{bpm:70}};
+function simAudio(dt){simT+=dt;const g=genre,bpm=G0[g].bpm,bt=simT*bpm/60,bi=Math.floor(bt),bp=bt-bi,s16=bt*4,i16=Math.floor(s16),p16=s16-i16;
+ const brk=g!=='amb'&&(bi%64)>=56;let kick=0,bass=0,snr=0,hat=0,lead=0;
+ if(g==='psy'){kick=brk?0:Math.exp(-bp*9);bass=(i16%4)?Math.exp(-p16*6)*0.8:0;hat=(i16%2)?Math.exp(-p16*12)*0.8:0.15*Math.exp(-p16*20);lead=0.4+0.4*Math.sin(simT*2.3)*Math.sin(simT*0.37)}
+ if(g==='techno'){kick=brk?0:Math.exp(-bp*7);snr=(bi%2)?Math.exp(-bp*10)*0.7:0;hat=(i16%2)?Math.exp(-p16*14)*0.7:0;bass=Math.exp(-((bp+0.5)%1)*5)*0.4;lead=0.25}
+ if(g==='house'){kick=brk?0:Math.exp(-bp*6);snr=(bi%2)?Math.exp(-bp*8)*0.6:0;hat=(i16%4===2)?Math.exp(-p16*5)*0.9:0.1;lead=0.45+0.25*Math.sin(simT*1.1);bass=Math.exp(-((bp+0.5)%1)*4)*0.5}
+ if(g==='dnb'){const b8=Math.floor(bt*2)%8;kick=brk?0:((b8===0||b8===5)?Math.exp(-((bt*2)%1)*7):0);snr=(bi%2)?Math.exp(-bp*9):0;hat=Math.exp(-p16*16)*0.6;bass=0.5+0.3*Math.sin(simT*3);lead=0.3}
+ if(g==='amb'){bass=0.35+0.25*Math.sin(simT*0.4);lead=0.4+0.3*Math.sin(simT*0.27+1);hat=0.1+0.1*Math.random();kick=0}
+ if(brk)lead+=0.2*((bi%64)-56)/8;
+ const peakNow=(g==='dnb'?(snr>0.95):(kick>0.9))&&bi!==lastBeat;if(peakNow)lastBeat=bi;A.peak=peakNow||(g==='amb'&&Math.random()<dt*0.8);
+ for(let k=0;k<16;k++){const f=k/15;const v=kick*Math.exp(-f*9)+bass*Math.exp(-(((f-0.15)/0.12)**2))+snr*Math.exp(-(((f-0.45)/0.15)**2))+lead*0.6*Math.exp(-(((f-0.6)/0.18)**2))+hat*Math.exp(-(((f-0.88)/0.12)**2))+0.04*Math.random();A.fft[k]+=(Math.min(1,v)-A.fft[k])*Math.min(1,dt*25)}
+ aggregate(dt)}
+function aggregate(dt){let s=0,w=0;for(let k=0;k<16;k++){s+=A.fft[k];w+=A.fft[k]*k}const v=Math.min(1,s/16*3.6);A.vol+=(v-A.vol)*Math.min(1,dt*(v>A.vol?30:6));A.mid=(A.fft[6]+A.fft[7]+A.fft[8])/3;A.major=s>0.01?w/s/15:0;A.bl=A.peak?1:Math.max(0,A.bl-dt*4)}
+function micAudio(dt){an.getByteFrequencyData(fd);const n=fd.length;for(let k=0;k<16;k++){const a=Math.floor(2+Math.pow(k/16,2.2)*n*0.5),b=Math.max(a+1,Math.floor(2+Math.pow((k+1)/16,2.2)*n*0.5));let s=0;for(let i=a;i<b;i++)s+=fd[i];const v=s/(b-a)/255;mx[k]=Math.max(mx[k]*0.998,v,0.04);A.fft[k]+=(v/mx[k]-A.fft[k])*Math.min(1,dt*25)}
+ const bb=(A.fft[0]+A.fft[1]+A.fft[2])/3;avgB+=(bb-avgB)*dt*2;pkCool-=dt;A.peak=false;if(bb>0.55&&bb>avgB*1.3&&pkCool<=0){A.peak=true;pkCool=0.18}aggregate(dt)}
+$('genre').onchange=e=>{genre=e.target.value;if(aEl){aEl.pause();an=null;$('amsg').textContent='Simuleeritud muusika.'}};
+$('pp').onclick=()=>{playing=!playing;$('pp').textContent=playing?'Paus':'Mängi';if(aEl){try{playing?aEl.play():aEl.pause()}catch(e){}}};
+$('file').onchange=e=>{const f=e.target.files[0];if(!f)return;try{if(aEl)aEl.pause();aEl=new Audio(URL.createObjectURL(f));aEl.loop=true;const ac=new(window.AudioContext||window.webkitAudioContext)();const src=ac.createMediaElementSource(aEl);an=ac.createAnalyser();an.fftSize=1024;an.smoothingTimeConstant=0.55;src.connect(an);an.connect(ac.destination);fd=new Uint8Array(an.frequencyBinCount);aEl.play().then(()=>{$('amsg').textContent='Mängib: '+f.name;playing=true;$('pp').textContent='Paus'}).catch(()=>{$('amsg').textContent='Vajuta Mängi, et lugu käivitada.';playing=false;$('pp').textContent='Mängi'})}catch(err){$('amsg').textContent='Seda faili ei saanud avada.'}};
+const gl=$('gl'),cr=$('cr'),g=gl.getContext('2d'),c=cr.getContext('2d');let view=0,onlyC=false,W=0,H=0,S=1,OX=0,OY=0;
+function layout(){const r=cr.getBoundingClientRect(),d=Math.min(2,devicePixelRatio||1);W=r.width;H=r.height;[gl,cr].forEach(k=>{k.width=W*d;k.height=H*d;k.getContext('2d').setTransform(d,0,0,d,0,0)});
+ if(view===0){S=Math.min((W-24)/714,(H-70)/1000);OX=(W-714*S)/2;OY=H-14-1000*S}else{S=Math.min((W-20)/1554,(H-40)/1000);OX=(W-1554*S)/2+420*S;OY=H-12-1000*S}
+ PX.forEach(p=>{if(view===0){if(p.k==='F'){p.vx=OX+p.X*S;p.vy=OY+(1000-p.Z)*S;p.vis=true}else if(p.k==='TF'){p.vx=OX+p.X*S;p.vy=OY+45*S;p.vis=true}else if(p.k==='TL'||p.k==='TR'){const x=p.k==='TL'?22:692,q=1-0.16*p.y/410;p.vx=W/2+(x-357)*S*q;p.vy=OY-(p.y/410)*44*S*1.6;p.vis=true}else p.vis=false}
+  else{const off=p.k==='L'||p.k==='TL'?-10:(p.k==='R'||p.k==='TR'?10:0);p.vx=OX+(p.X+off)*S;p.vy=p.k==='TF'||p.k==='TL'||p.k==='TR'?OY+45*S:OY+(1000-p.Z)*S;p.vis=true}})}
+new ResizeObserver(layout).observe(cr);
+function setView(v){view=v;$('fig').classList.toggle('wide',v===1);$('v0').classList.toggle('on',v===0);$('v1').classList.toggle('on',v===1);requestAnimationFrame(layout)}
+$('v0').onclick=()=>setView(0);$('v1').onclick=()=>setView(1);
+$('cn').onclick=()=>{onlyC=!onlyC;$('cn').textContent=onlyC?'Ainult ühendatud':'Kõik ribad';$('cn').classList.toggle('on',onlyC)};
+function runSegs(t,dt){R.fill(0);G.fill(0);B.fill(0);
+ for(const s of segs){const fx=FX[s.fx];if(!fx)continue;s.rgb=hexrgb(s.col);const bri=s.bri/255;
+  if(fx.d2){let idx=[];if(s.full)idx=PX.map((p,i)=>i);else s.strips.forEach(k=>{idx=idx.concat(zoneIdx(k,s.zone))});if(!idx.length)continue;
+   let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;idx.forEach(i=>{const p=PX[i];x0=Math.min(x0,p.X);x1=Math.max(x1,p.X);z0=Math.min(z0,p.Z);z1=Math.max(z1,p.Z)});
+   const asp=(x1-x0)/Math.max(1,z1-z0),ps=idx.map((i,j)=>({i:j,asp,s:PX[i].s,u:(PX[i].X-x0)/Math.max(1,x1-x0),v:(PX[i].Z-z0)/Math.max(1,z1-z0)}));if(s.rev)ps.forEach(p=>p.u=1-p.u);
+   if(!s.st.buf||s.st.buf.length!==idx.length*3)s.st.buf=new Float32Array(idx.length*3);OUT=s.st.buf;OUT.fill(0);fx.f2(s,s.st,ps,t,dt,A);
+   idx.forEach((i,j)=>{R[i]=Math.max(R[i],OUT[j*3]*bri);G[i]=Math.max(G[i],OUT[j*3+1]*bri);B[i]=Math.max(B[i],OUT[j*3+2]*bri)})}
+  else{const parts=[];if(s.full)STRIPS.forEach(k=>parts.push([k,LINES[k]]));else s.strips.forEach(k=>parts.push([k+s.zone,zoneIdx(k,s.zone)]));
+   for(const [key,L] of parts){if(!L||!L.length)continue;const st=s.st[key]||(s.st[key]={});const n=L.length;if(!st.buf||st.buf.length!==n*3)st.buf=new Float32Array(n*3);if(!fx.f)continue;fx.f(s,st,st.buf,n,t,dt,A);
+    for(let j=0;j<n;j++){const i=L[s.rev?n-1-j:j];R[i]=Math.max(R[i],st.buf[j*3]*bri);G[i]=Math.max(G[i],st.buf[j*3+1]*bri);B[i]=Math.max(B[i],st.buf[j*3+2]*bri)}}}}}
+function drawTable(){c.fillStyle='#2b221c';
+ if(view===0){const tl=[W/2+(-357)*S*0.84,OY-44*S*1.6],tr=[W/2+357*S*0.84,OY-44*S*1.6];c.beginPath();c.moveTo(OX,OY);c.lineTo(tl[0],tl[1]);c.lineTo(tr[0],tr[1]);c.lineTo(OX+714*S,OY);c.closePath();c.fill();
+  c.fillStyle='#120e0b';c.beginPath();c.moveTo(OX+45*S,OY+45*S*0);c.lineTo(W/2+(-312)*S*0.86,OY-40*S*1.6);c.lineTo(W/2+312*S*0.86,OY-40*S*1.6);c.lineTo(OX+669*S,OY);c.closePath();c.fill();
+  c.fillStyle='#2b221c';c.fillRect(OX,OY,45*S,1000*S);c.fillRect(OX+669*S,OY,45*S,1000*S);c.fillRect(OX+45*S,OY,624*S,45*S);
+  FRONT.forEach(f=>{c.fillStyle=f[4]?'#251d18':'#1f1814';c.fillRect(OX+f[1]*S,OY+(980-f[3])*S,f[2]*S,f[3]*S)})}
+ else{[[-410,'L'],[0,'F'],[714,'R']].forEach(([x0,k])=>{const w=k==='F'?714:410,off=k==='L'?-10:(k==='R'?10:0),X=OX+(x0+off)*S;c.fillStyle='#2b221c';c.fillRect(X,OY,45*S,1000*S);c.fillRect(X+(w-45)*S,OY,45*S,1000*S);c.fillRect(X+45*S,OY,(w-90)*S,45*S);
+  if(k==='F')FRONT.forEach(f=>{c.fillStyle=f[4]?'#251d18':'#1f1814';c.fillRect(X+f[1]*S,OY+(980-f[3])*S,f[2]*S,f[3]*S)});else SIDE.forEach(s=>{const xs=k==='L'?410-s[1]-s[2]:s[1];c.fillStyle=s[4]?'#251d18':'#1f1814';c.fillRect(X+xs*S,OY+(980-s[3])*S,s[2]*S,s[3]*S)})})}}
+function draw(){g.globalCompositeOperation='source-over';g.fillStyle='#0b0908';g.fillRect(0,0,W,H);g.fillStyle='#17120e';
+ if(view===0)g.fillRect(OX+45*S,OY+45*S,624*S,935*S);else{g.fillRect(OX+(-410+35)*S,OY+45*S,320*S,935*S);g.fillRect(OX+45*S,OY+45*S,624*S,935*S);g.fillRect(OX+(714+55)*S,OY+45*S,320*S,935*S)}
+ g.globalCompositeOperation='lighter';g.globalAlpha=1;const sp=Math.max(2,6.25*S+1);
+ for(let i=0;i<N;i++){const p=PX[i];if(!p.vis||(onlyC&&!CONN.has(p.s)))continue;const r=R[i],gg=G[i],b=B[i];if(r+gg+b<0.02)continue;g.fillStyle=`rgb(${r*255|0},${gg*255|0},${b*255|0})`;
+  if(p.k==='F'||p.k==='L'||p.k==='R')g.fillRect(p.vx-55*S,p.vy-sp/2,110*S,sp);else g.fillRect(p.vx-Math.max(3,6*S),p.vy-4,Math.max(6,12*S),8)}
+ c.clearRect(0,0,W,H);c.globalAlpha=0.8;drawTable();c.globalAlpha=1;c.globalCompositeOperation='lighter';
+ for(let i=0;i<N;i++){const p=PX[i];if(!p.vis||(onlyC&&!CONN.has(p.s)))continue;const r=R[i],gg=G[i],b=B[i];if(r+gg+b<0.03)continue;c.fillStyle=`rgba(${r*255|0},${gg*255|0},${b*255|0},.95)`;
+  if(p.k==='F'){const l=OX+p.fx*S,rr=OX+(p.fx+p.fw)*S;c.fillRect(l-1.5,p.vy-sp/2,1.5,sp);c.fillRect(rr,p.vy-sp/2,1.5,sp)}else if(p.k==='TF')c.fillRect(p.vx-2,OY+45*S,4,1.6);else c.fillRect(p.vx-1.2,p.vy-1.2,2.4,2.4)}
+ c.globalCompositeOperation='source-over'}
+const mt=[0,1,2,3].map(i=>$('m'+i));let last=performance.now()/1000,T=0;
+function loop(){const now=performance.now()/1000,dt=Math.min(0.05,now-last);last=now;
+ if(playing){T+=dt;if(an&&aEl&&!aEl.paused)micAudio(dt);else simAudio(dt);runSegs(T,dt);if(W)draw();
+  const bass=(A.fft[0]+A.fft[1]+A.fft[2])/3,mid=(A.fft[5]+A.fft[6]+A.fft[7]+A.fft[8])/4,hi=(A.fft[12]+A.fft[13]+A.fft[14]+A.fft[15])/4;[bass,mid,hi,A.bl].forEach((v,i)=>mt[i].style.width=Math.round(Math.min(1,v)*100)+'%')}
+ requestAnimationFrame(loop)}
+const BASE={L06:0,L04:2,L02:4,F02:6,F04:8,F06:10,F08:12,F09:14,F11:16,F13:18,R02:20,R04:22,R06:24};
+const CNT={};STRIPS.forEach(k=>CNT[k]=LINES[k].length);
+const MAPS={test:{w:16,h:77,full:[0,16,0,77],top:[0,16,0,12],rect:{F02:[1,3,33,77],F04:[3,5,12,77],F13:[13,15,16,77]},sepTop:false},
+ full:{w:26,h:73,full:[0,26,0,73],rect:{TL:[0,6,0,8],TF:[6,20,0,7],TR:[20,26,0,8]},sepTop:true}};
+Object.keys(BASE).forEach(k=>{MAPS.full.rect[k]=[BASE[k],BASE[k]+2,73-Math.ceil(CNT[k]/2),73]});
+$('mk').onclick=()=>{const M=MAPS[$('emode').value],T=['TF','TL','TR'];const out=[{id:0,n:"Taust",start:M.full[0],stop:M.full[1],startY:M.full[2],stopY:M.full[3],on:true,bri:255,fx:0,col:[[0,0,0],[0,0,0],[0,0,0]]}],warn=[];let id=1;const usedTop=new Set();
+ const push=o=>{if(id>31){warn.push('WLEDis saab olla kuni 32 segmenti, osa jäi välja.');return}out.push(Object.assign({id:id++},o))};
+ segs.forEach(s=>{const fx=FX[s.fx];if(fx.wled===null){warn.push(`"${s.n}": efekt ${s.fx} on ainult simulatsioonis, jäi välja.`);return}
+  const p=PALS[s.pal],rgb=hexrgb(s.col).map(v=>Math.round(v*255)),base={on:true,bri:s.bri,fx:fx.wled,pal:p.w,sx:s.sx,ix:s.ix,col:[rgb,[0,0,0],[0,0,0]]};
+  if(s.full){push(Object.assign({n:s.n.slice(0,30),start:M.full[0],stop:M.full[1],startY:M.full[2],stopY:M.full[3],m12:0},base));return}
+  s.strips.forEach(k=>{let r,top=T.includes(k);
+   if(top&&!M.sepTop){if(usedTop.has(s.id))return;if(usedTop.has('band')){usedTop.add(s.id);warn.push(`"${s.n}": ülemine äär on juba teise segmendi käes, jäi välja.`);return}usedTop.add('band');usedTop.add(s.id);r=M.top.slice();if(s.strips.filter(x=>T.includes(x)).length<3)warn.push(`"${s.n}": praeguses ühenduses on ülemine äär üks jada, nii et ${k} ei saa eraldi olla. Kasutasin kogu äärt.`)}
+   else{r=M.rect[k];if(!r){warn.push(`"${s.n}": ${k} ei ole praeguses kaardistuses, jäi välja.`);return}r=r.slice()}
+   if(s.zone!=='k'){if(top){const w=r[1]-r[0],a=Math.round(w/3),b=Math.round(2*w/3);if(s.zone==='a')r[1]=r[0]+a;else if(s.zone==='m'){r[1]=r[0]+b;r[0]+=a}else r[0]+=b}
+    else{const h=r[3]-r[2],a=Math.round(h/3),b=Math.round(2*h/3);if(s.zone==='u')r[3]=r[2]+a;else if(s.zone==='m'){r[3]=r[2]+b;r[2]+=a}else r[2]+=b}}
+   push(Object.assign({n:(s.n+' '+(top&&!M.sepTop?'äär':k)).slice(0,30),start:r[0],stop:r[1],startY:r[2],stopY:r[3],m12:0,tp:top,rY:top?false:!s.rev,rev:top?s.rev:false},base))})});
+ for(let i=id;i<32;i++)out.push({id:i,stop:0});
+ $('out').value=JSON.stringify({on:true,bri:255,transition:7,seg:out});$('xw').innerHTML=[...new Set(warn)].map(w=>`<p class="warn">${esc(w)}</p>`).join('');$('cpm').textContent=''};
+$('lm').onclick=()=>{const W=26,H=73,map=new Array(W*H).fill(-1);let ph=0;
+ ['F02','F04','F06','F08','F09','F11','F13','L02','L04','L06','R02','R04','R06'].forEach(k=>{const b=BASE[k];for(let i=0;i<CNT[k];i++)map[(72-Math.floor(i/2))*W+b+(i%2)]=ph+i;ph+=CNT[k]});
+ for(let i=0;i<CNT.TF;i++){const col=19-Math.floor(i/7),row=i%7;map[row*W+col]=ph+i}ph+=CNT.TF;
+ for(let i=0;i<CNT.TL;i++)map[(i%8)*W+5-Math.floor(i/8)]=ph+i;ph+=CNT.TL;
+ for(let i=0;i<CNT.TR;i++)map[(i%8)*W+20+Math.floor(i/8)]=ph+i;ph+=CNT.TR;
+ $('out').value=JSON.stringify({n:"Random Pulse kõik ribad",width:W,height:H,map});$('xw').innerHTML=`<p class="warn">Ledmap kõigile ribadele: ${ph} pikslit, väljund 1 (GPIO16) F02 → F13 = 800, väljund 2 (GPIO2) L02 → TR = ${ph-800}. Pikslite arvud on arvutatud ribade pikkustest, TF, TL ja TR veel testimata.</p>`};
+$('cp').onclick=async()=>{if(!$('out').value)$('mk').onclick();try{await navigator.clipboard.writeText($('out').value);$('cpm').textContent='Kopeeritud'}catch(e){$('out').select();$('cpm').textContent='Vali tekst ja kopeeri käsitsi'}};
+if(!load())segs=EX['Psy diagonaalid']();renderSegs();layout();requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
