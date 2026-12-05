@@ -4,7 +4,7 @@
 #include "wled.h"
 #include "esp_system.h"
 
-#define RP_FW_VER 3
+#define RP_FW_VER 4
 RTC_NOINIT_ATTR static uint32_t rp_magic, rp_infx, rp_mode, rp_up, rp_crashes, rp_c_fx, rp_c_mode, rp_c_up, rp_c_rr;
 static uint32_t rp_boot_rr = 0;
 #define RP_ENTER(n) rp_infx = (n)
@@ -227,6 +227,85 @@ static void mode_rp_virmalised_impl(void) {
 static void mode_rp_virmalised(void) { RP_ENTER(4); mode_rp_virmalised_impl(); RP_LEAVE(); }
 static const char _data_RP_VIRMALISED[] PROGMEM = "RP Virmalised@Kiirus,Laius;;!;2;sx=110,ix=120,pal=45";
 
+
+// ---------------------------------------------------------------- RP Hoovused
+// Calm audio effect: a dim drifting base layer follows the smoothed bass level,
+// and on (rate-limited) beats a slow "tide" travels across the unfolded table
+// (left side -> front -> right side, direction alternating), rising from the
+// floor as high as the bass was loud when it started.
+struct Tide { float pos, amp, hgt; uint8_t h; int8_t dir; uint8_t on; };
+#define RP_TIDES 6
+struct TideState { float t, bass, peakHz; uint32_t lastSwell; uint16_t k; uint8_t prevPeak; Tide w[RP_TIDES]; };
+
+static void mode_rp_hoovused_impl(void) {
+  using namespace rpfx;
+  if (!strip.isMatrix || !SEGMENT.is2D()) { SEGMENT.fill(BLACK); return; }
+  rpInit();
+  if (!SEGENV.allocateData(sizeof(TideState))) return;
+  TideState *s = reinterpret_cast<TideState*>(SEGENV.data);
+  if (SEGENV.call == 0) memset(s, 0, sizeof(TideState));
+  const float dt = stepDt();
+  s->t += dt;
+  const float T = s->t;
+  um_data_t *ud = audio();
+  const uint8_t *fft = (const uint8_t*)ud->u_data[2];
+  const float bassNow = (fft[0] + fft[1] + fft[2] + fft[3]) / (4.0f * 255.0f);
+  const float a = 1.0f - expf(-dt / 0.7f);                 // ~0.7 s smoothing
+  s->bass += (bassNow - s->bass) * a;
+  const float hz = *(const float*)ud->u_data[4];
+  if (hz > 40.0f && hz < 8000.0f) s->peakHz += (hz - s->peakHz) * (1.0f - expf(-dt / 2.0f));
+
+  // beat -> new tide, at most every 0.8 ... 3.9 s (intensity = calmness)
+  const uint8_t pk = *(const uint8_t*)ud->u_data[3];
+  const uint32_t gap = 800 + (uint32_t)SEGMENT.intensity * 12;
+  if (pk && !s->prevPeak && strip.now - s->lastSwell > gap) {
+    s->lastSwell = strip.now; s->k++;
+    int slot = 0; float minA = 9.0f;
+    for (int i = 0; i < RP_TIDES; i++) { if (!s->w[i].on) { slot = i; minA = -1.0f; break; } if (s->w[i].amp < minA) { minA = s->w[i].amp; slot = i; } }
+    Tide &n = s->w[slot];
+    n.dir = (s->k & 1) ? 1 : -1;
+    n.pos = n.dir > 0 ? -0.08f : 1.08f;
+    n.amp = 0.55f + 0.45f * fminf(1.0f, s->bass * 1.6f);
+    n.hgt = 0.25f + 0.75f * fminf(1.0f, s->bass * 1.8f);
+    const float lg = logf(fmaxf(s->peakHz, 60.0f) / 60.0f) / logf(100.0f);   // 60 Hz..6 kHz -> 0..1
+    n.h = (uint8_t)((int)(lg * 200.0f + s->k * 23) & 255);
+    n.on = 1;
+  }
+  s->prevPeak = pk;
+
+  const float sp = 0.05f + SEGMENT.speed / 255.0f * 0.17f;   // full width in ~4.5 ... 20 s
+  for (int i = 0; i < RP_TIDES; i++) {
+    Tide &w = s->w[i]; if (!w.on) continue;
+    w.pos += w.dir * sp * dt;
+    w.amp *= expf(-dt / 9.0f);
+    if (w.pos < -0.3f || w.pos > 1.3f || w.amp < 0.03f) w.on = 0;
+  }
+
+  const float baseLvl = 0.05f + 0.22f * fminf(1.0f, s->bass * 1.5f);
+  const int cols = SEGMENT.virtualWidth(), rows = SEGMENT.virtualHeight();
+  for (int y = 0; y < rows; y++) {
+    const int ar = y + SEGMENT.startY; const float v = rpV(ar);
+    for (int x = 0; x < cols; x++) {
+      const float u = rpU(x + SEGMENT.start, ar);
+      const float ripple = 0.55f + 0.45f * sinf(6.2832f * (u * 1.3f - T * 0.035f) + 2.0f * sinf(v * 2.4f + T * 0.13f));
+      uint32_t col = palc((uint8_t)(((int)(u * 70.0f + v * 35.0f + T * 2.5f)) & 255), baseLvl * ripple);
+      for (int i = 0; i < RP_TIDES; i++) {
+        const Tide &w = s->w[i]; if (!w.on) continue;
+        const float d = (u - w.pos) * w.dir;                 // >0 ahead of the front, <0 behind
+        float e = expf(-(d * d) / 0.0045f);
+        if (d < 0.0f) e = fmaxf(e, 0.45f * expf(d * 5.0f));   // soft trailing wake
+        if (e < 0.02f) continue;
+        const float vf = v <= w.hgt ? 1.0f : expf(-((v - w.hgt) * (v - w.hgt)) / 0.006f);
+        e *= vf * w.amp;
+        if (e > 0.02f) col = color_add(col, palc((uint8_t)(w.h + (int)(v * 40.0f)), e));
+      }
+      SEGMENT.setPixelColorXY(x, y, col);
+    }
+  }
+}
+static void mode_rp_hoovused(void) { RP_ENTER(5); mode_rp_hoovused_impl(); RP_LEAVE(); }
+static const char _data_RP_HOOVUSED[] PROGMEM = "RP Hoovused@Kiirus,Rahu;;!;2v;sx=90,ix=160,pal=36";
+
 class RPEffectsUsermod : public Usermod {
     uint32_t lastRec = 0;
   public:
@@ -242,6 +321,7 @@ class RPEffectsUsermod : public Usermod {
       strip.addEffect(255, &mode_rp_kast, _data_RP_KAST);
       strip.addEffect(255, &mode_rp_ussid, _data_RP_USSID);
       strip.addEffect(255, &mode_rp_virmalised, _data_RP_VIRMALISED);
+      strip.addEffect(255, &mode_rp_hoovused, _data_RP_HOOVUSED);
     }
     void loop() override {
       if (millis() - lastRec < 500) return;
