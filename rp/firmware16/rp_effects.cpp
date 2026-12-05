@@ -4,7 +4,7 @@
 #include "wled.h"
 #include "esp_system.h"
 
-#define RP_FW_VER 4
+#define RP_FW_VER 5
 RTC_NOINIT_ATTR static uint32_t rp_magic, rp_infx, rp_mode, rp_up, rp_crashes, rp_c_fx, rp_c_mode, rp_c_up, rp_c_rr;
 static uint32_t rp_boot_rr = 0;
 #define RP_ENTER(n) rp_infx = (n)
@@ -282,21 +282,28 @@ static void mode_rp_hoovused_impl(void) {
   }
 
   const float baseLvl = 0.05f + 0.22f * fminf(1.0f, s->bass * 1.5f);
+  // active tides copied to a compact list (fewer branches in the pixel loop)
+  Tide act[RP_TIDES]; int na = 0;
+  for (int i = 0; i < RP_TIDES; i++) if (s->w[i].on) act[na++] = s->w[i];
+  const float tPhase = T * 0.035f * 6.2832f, cShift = T * 2.5f;
   const int cols = SEGMENT.virtualWidth(), rows = SEGMENT.virtualHeight();
   for (int y = 0; y < rows; y++) {
     const int ar = y + SEGMENT.startY; const float v = rpV(ar);
+    const float rowPhase = 2.0f * sin_approx(v * 2.4f + T * 0.13f) - tPhase;
+    float vfac[RP_TIDES];
+    for (int i = 0; i < na; i++) { const float dv = v - act[i].hgt; vfac[i] = (dv <= 0.0f ? 1.0f : expf(-(dv * dv) / 0.006f)) * act[i].amp; }
     for (int x = 0; x < cols; x++) {
       const float u = rpU(x + SEGMENT.start, ar);
-      const float ripple = 0.55f + 0.45f * sinf(6.2832f * (u * 1.3f - T * 0.035f) + 2.0f * sinf(v * 2.4f + T * 0.13f));
-      uint32_t col = palc((uint8_t)(((int)(u * 70.0f + v * 35.0f + T * 2.5f)) & 255), baseLvl * ripple);
-      for (int i = 0; i < RP_TIDES; i++) {
-        const Tide &w = s->w[i]; if (!w.on) continue;
+      const float ripple = 0.55f + 0.45f * sin_approx(8.168f * u + rowPhase);   // 6.2832 * 1.3
+      uint32_t col = palc((uint8_t)(((int)(u * 70.0f + v * 35.0f + cShift)) & 255), baseLvl * ripple);
+      for (int i = 0; i < na; i++) {
+        if (vfac[i] < 0.02f) continue;
+        const Tide &w = act[i];
         const float d = (u - w.pos) * w.dir;                 // >0 ahead of the front, <0 behind
-        float e = expf(-(d * d) / 0.0045f);
+        if (d > 0.15f || d < -0.75f) continue;
+        float e = d > -0.15f ? expf(-(d * d) / 0.0045f) : 0.0f;
         if (d < 0.0f) e = fmaxf(e, 0.45f * expf(d * 5.0f));   // soft trailing wake
-        if (e < 0.02f) continue;
-        const float vf = v <= w.hgt ? 1.0f : expf(-((v - w.hgt) * (v - w.hgt)) / 0.006f);
-        e *= vf * w.amp;
+        e *= vfac[i];
         if (e > 0.02f) col = color_add(col, palc((uint8_t)(w.h + (int)(v * 40.0f)), e));
       }
       SEGMENT.setPixelColorXY(x, y, col);
