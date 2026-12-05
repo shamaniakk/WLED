@@ -6,6 +6,8 @@ on:
     paths: ['rp/**', '.github/workflows/rp-firmware.yml']
 permissions:
   contents: write
+env:
+  WLED_REF: v16.0.1
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -16,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: wled/WLED
-          ref: v0.15.4
+          ref: ${{ env.WLED_REF }}
           path: wled
       - uses: actions/setup-node@v4
         with:
@@ -24,14 +26,29 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Apply RP effects
-        run: python fork/rp/firmware/apply.py fork/rp/firmware wled
+      - name: Add RP effects usermod
+        run: |
+          mkdir -p wled/usermods/RP_effects
+          cp fork/rp/firmware16/rp_effects.cpp fork/rp/firmware16/library.json wled/usermods/RP_effects/
+          python3 - <<'EOF'
+          import re
+          p = 'wled/platformio.ini'
+          s = open(p).read()
+          i = s.index('[env:esp32dev]')
+          j = s.index('\n[', i + 1)
+          block = s[i:j]
+          new = re.sub(r'^custom_usermods = audioreactive\s*$', 'custom_usermods = audioreactive RP_effects', block, count=1, flags=re.M)
+          assert new != block, 'custom_usermods line not found'
+          open(p, 'w').write(s[:i] + new + s[j:])
+          print(new)
+          EOF
       - name: Build firmware
         working-directory: wled
         run: |
           npm ci
           pip install -r requirements.txt
           pio run -e esp32dev
+          ls -la build_output/release || true
       - uses: actions/upload-artifact@v4
         with:
           name: rp-firmware
@@ -40,13 +57,13 @@ jobs:
             wled/.pio/build/esp32dev/firmware.elf
       - name: Publish bin to fw branch
         run: |
-          mkdir fwout && cp wled/build_output/release/*.bin fwout/rp.bin
+          mkdir fwout && cp wled/build_output/release/*ESP32.bin fwout/rp.bin
           cd fwout && git init -q && git checkout -q -b fw
-          git add rp.bin && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "fw ${{ github.run_number }}"
+          git add rp.bin && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "fw ${{ github.run_number }} (${{ env.WLED_REF }})"
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" fw
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: rp-${{ github.run_number }}
-          name: Random Pulse firmware ${{ github.run_number }}
+          name: Random Pulse firmware ${{ github.run_number }} (WLED ${{ env.WLED_REF }})
           files: wled/build_output/release/*.bin
