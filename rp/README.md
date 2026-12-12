@@ -30,7 +30,7 @@ LED-riba: LEMLUX COB, 2 adresseeritavat pikslit 12,5 mm lõigu kohta (160 px/m, 
 | 4 | R02 | 98 | 326–423 | 20–21 | 24–72 |
 | 5 | R04 | 106 | 424–529 | 22–23 | 20–72 |
 | 6 | R06 | 116 | 530–645 | 24–25 | 15–72 |
-| 7 | TF (ülemine esiserv) | 94 | 646–739 | 6–19 | 0–6 |
+| 7 | TF (ülemine esiserv) | 94 | 646–739 | 6–19 | 0–7 |
 | 8 | TL (ülemine vasak) | 47 | 740–786 | 0–5 | 0–7 |
 | 9 | TR (ülemine parem) | 60 | 787–846 | 20–25 | 0–9 |
 
@@ -90,7 +90,7 @@ Pärast kalibreerimist käivita soovitud preset uuesti.
 
 | Osa | Veerud | k (read tulbas) | Paigutus |
 |---|---|---|---|
-| TF | 6–19 | min(8, ceil(n/14)) → praegu 7 | veerg = 19 − floor(i/k), rida = i % k |
+| TF | 6–19 | kuni 8 | iga piksel läheb selle esiriba veergudesse, mille kohal ta füüsiliselt on (lähim X, TF parem ots X = 650 mm); riba kohta 2 veergu × kuni 8 rida. Nii on ülemise ääre veerg c täpselt esiriba veeru c kohal. |
 | TL | 0–5 | min(10, ceil(n/6)) → praegu 8 | veerg = 5 − floor(i/k), rida = i % k |
 | TR | 20–25 | min(10, ceil(n/6)) → praegu 10 | veerg = 20 + floor(i/k), rida = i % k |
 
@@ -111,7 +111,7 @@ Volditud ülemise ääre tõttu peab ülemiste segment katma **kõik read 0–9*
 - WLED **16.0.1** + AudioReactive (PDM-mikrofon, pinid 32/15) + laua efektid (usermod `RP_effects`)
 - Boot-preset: 22 (testvärvid)
 
-### Laua efektid (püsivaras, RP_FW_VER 6)
+### Laua efektid (püsivaras, RP_FW_VER 7)
 
 | Efekt | ID | Heli | Liugurid |
 |---|---|---|---|
