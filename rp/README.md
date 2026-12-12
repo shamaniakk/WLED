@@ -7,7 +7,8 @@ Laua ehitus (joonised, lõikelehed, juhtmestus, kaitsmed) on sellest eraldi.
 
 | Kaust | Sisu |
 |---|---|
-| `firmware/` | Laua oma efektid WLED-i jaoks (`rp_effects.h`) ja skript, mis lisab need WLED-i koodi (`apply.py`) |
+| `firmware16/` | Laua oma efektid WLED 16 jaoks (usermod `rp_effects.cpp` + `library.json`) – **kasutusel** |
+| `firmware/` | Vana versioon WLED 0.15.4 jaoks (`rp_effects.h`, `apply.py`) – ainult ajalugu |
 | `wled/` | Kontrolleri seadete, presetite ja ledmapi varukoopiad |
 | `lab/` | Efektilabor – brauseris avatav leht efektide katsetamiseks enne WLED-i viimist |
 
@@ -15,29 +16,39 @@ Püsivara ehitab GitHub ise (`.github/workflows/rp-firmware.yml`), kui `rp/` kau
 
 ---
 
-## Ühenduslüli ehitusega: ribade paigutus
+## Ribade paigutus (seis 12.12.2026, kõik ribad ühendatud ja kalibreeritud)
 
-Ehituse ja valguse vahel on ainult see tabel. **Kui paigaldad uue riba või muudad jada järjekorda, uuenda siin** – selle põhjal tehakse uus ledmap.
+LED-riba: LEMLUX COB, 2 adresseeritavat pikslit 12,5 mm lõigu kohta (160 px/m, 6,25 mm/px). Voolupiirang 18 mA/px, ABL 30 A.
 
-LED-riba: LEMLUX COB, 2 adresseeritavat pikslit 12,5 mm lõigu kohta (160 px/m). Voolupiirang 18 mA/px, ABL 30 A.
+### Väljund 1 – GPIO16 (WLED: algus 0, pikkus 900)
 
-### Praegu ühendatud (seis 01.12.2026)
-
-| Väljund | Jada järjekord | Riba | Pikslid | Indeksid | Märkus |
+| Jada | Riba | Pikslid | Indeksid | Veerud | Read |
 |---|---|---|---|---|---|
-| 1 (GPIO16) | 1 | TF (ülemine esiserv) | 94 | 0–93 | hinnanguline, mõõtmata |
-| 1 | 2 | TL (ülemine vasak) | 48 | 94–141 | hinnanguline |
-| 1 | 3 | TR (ülemine parem) | 48 | 142–189 | hinnanguline |
-| 2 (GPIO2) | 1 | F02 | 88 | 192–279 | mõõdetud |
-| 2 | 2 | F04 | 130 | 280–409 | mõõdetud |
-| 2 | 3 | F11 | 88 | 410–497 | |
-| 2 | 4 | F13 | 122 | 498–619 | mõõdetud |
+| 1 | L02 | 100 | 0–99 | 4–5 | 23–72 |
+| 2 | L04 | 106 | 100–205 | 2–3 | 20–72 |
+| 3 | L06 | 120 | 206–325 | 0–1 | 13–72 |
+| 4 | R02 | 98 | 326–423 | 20–21 | 24–72 |
+| 5 | R04 | 106 | 424–529 | 22–23 | 20–72 |
+| 6 | R06 | 116 | 530–645 | 24–25 | 15–72 |
+| 7 | TF (ülemine esiserv) | 94 | 646–739 | 6–19 | 0–6 |
+| 8 | TL (ülemine vasak) | 47 | 740–786 | 0–5 | 0–7 |
+| 9 | TR (ülemine parem) | 60 | 787–846 | 20–25 | 0–9 |
 
-WLED-is: väljund 1 algus 0, pikkus 192; väljund 2 algus 192, pikkus 428.
+### Väljund 2 – GPIO2 (WLED: algus 900, pikkus 840)
 
-### Lõplik paigutus (kõik püstised ribad)
+| Jada | Riba | Pikslid | Indeksid | Veerud | Read |
+|---|---|---|---|---|---|
+| 1 | F02 | 88 | 900–987 | 6–7 | 29–72 |
+| 2 | F04 | 130 | 988–1117 | 8–9 | 8–72 |
+| 3 | F06 | 118 | 1118–1235 | 10–11 | 14–72 |
+| 4 | F08 | 124 | 1236–1359 | 12–13 | 11–72 |
+| 5 | F09 | 130 | 1360–1489 | 14–15 | 8–72 |
+| 6 | F11 | 88 | 1490–1577 | 16–17 | 29–72 |
+| 7 | F13 | 122 | 1578–1699 | 18–19 | 12–72 |
 
-Laua lahtivolditud pilt vasakult paremale (X = riba asukoht mm):
+Väljundite pikkustes on varu, et kalibreerimine ei vajaks taaskäivitust.
+
+### Riba asukohad (lahtivolditud laud, X mm)
 
 | Veerud | Riba | X (mm) |
 |---|---|---|
@@ -55,51 +66,60 @@ Laua lahtivolditud pilt vasakult paremale (X = riba asukoht mm):
 | 22–23 | R04 | 929,5 |
 | 24–25 | R06 | 1015,5 |
 
-Veel ühendamata: L06, L04, L02, F06, F08, F09, R02, R04, R06.
+### Teadaolevad riistvara märkused
+
+- R06 viimane LED näitab vale värvi (kiip kahjustatud), signaali annab edasi.
+- TF esimesed kaks kiipi asendatud uue tükiga.
+- Lõpupadja DO on pärast lõikamist tihti surnud – võta andmed eelmiselt padjalt.
+- Ühenda alati GND, siis +5 V, viimasena data.
 
 ---
 
+## Kalibreerimine
+
+Ava **`http://192.168.0.199/kalibreeri.htm`**. Iga riba põleb oma värvi; vajuta − või + kuni riba ots klapib.
+Leht kirjutab kontrollerisse `ledmap.json` ja `rp_strips.json` (pikslite arvud) ja laeb ledmapi kohe uuesti.
+Pärast kalibreerimist käivita soovitud preset uuesti.
+
 ## 2D-maatriks ja ledmap
 
-- Maatriks **26 × 73** (1898 lahtrit). WLED-i piirid: kõrgus/laius ≤ 128, ledmap ≤ ~2048 kirjet.
+- Maatriks **26 × 73** (1898 lahtrit).
 - Iga püstine riba võtab **2 veergu** (paaris- ja paaritu piksel kõrvuti).
-- Read 0–7 = ülemine äär, read 8–72 = püstised (rida 72 = alumine ots).
+- Püstine riba (n pikslit, baasveerg b): piksel i → rida `72 − floor(i/2)`, veerg `b + i%2`.
+- Ülemine äär on volditud tulpadeks; ridu tulba kohta k sõltub pikslite arvust:
+
+| Osa | Veerud | k (read tulbas) | Paigutus |
+|---|---|---|---|
+| TF | 6–19 | min(8, ceil(n/14)) → praegu 7 | veerg = 19 − floor(i/k), rida = i % k |
+| TL | 0–5 | min(10, ceil(n/6)) → praegu 8 | veerg = 5 − floor(i/k), rida = i % k |
+| TR | 20–25 | min(10, ceil(n/6)) → praegu 10 | veerg = 20 + floor(i/k), rida = i % k |
+
 - Ledmap peab sisaldama võtmeid `width` ja `height`, muidu läheb WLED 1D peale.
 
-Püstine riba (n pikslit, baasveerg b): piksel i → rida `72 − floor(i/2)`, veerg `b + i%2`.
+### Segmendid ülemisele äärele
 
-Ülemine äär:
+Volditud ülemise ääre tõttu peab ülemiste segment katma **kõik read 0–9** (TF 0–8, TL ja TR 0–10). Kui segment katab ainult osa ridu, tulevad ribale ühtlaste vahedega teist värvi täpid (iga k-s piksel). F04 ja F09 ülemised 4 pikslit jäävad ridadesse 8–9.
 
-| Osa | Veerud | Read | Paigutus |
-|---|---|---|---|
-| TL | 0–5 | 0–7 | veerg = 5 − floor(i/8) |
-| TF | 6–19 | 0–6 | veerg = 19 − floor(i/7), rida = i % 7 |
-| TR | 20–25 | 0–7 | veerg = 20 + floor(i/8) |
-
-Ledmapi saab teha efektilabori nupuga **„Tee ledmap"**.
-
-### Segmentide nipid
-
-- Segment 0 hoia alati täismaatriksina (WLED-i viga: segment 0 piiride muutmisel jääb vana efekt külge).
+- Segment 0 hoia alati täismaatriksina.
 - Playlisti salvestamisel peab olema `"o":true`.
-- 1 piksli laiune riba 2D-segmendis: `grp: 80`.
 
 ---
 
 ## Kontroller
 
 - Gledopto GL-C-016WL-D (ESP32), IP **192.168.0.199**
-- WLED 0.15.4 + AudioReactive (PDM-mikrofon, pinid 32/15) + laua efektid
-- Boot-preset: 3
+- WLED **16.0.1** + AudioReactive (PDM-mikrofon, pinid 32/15) + laua efektid (usermod `RP_effects`)
+- Boot-preset: 22 (testvärvid)
 
-### Laua efektid (püsivaras)
+### Laua efektid (püsivaras, RP_FW_VER 6)
 
 | Efekt | ID | Heli | Liugurid |
 |---|---|---|---|
-| RP Topeltlained | 53 | jah | Kiirus, Laius |
-| RP Kastlained | 142 | jah | Kiirus, Kõrgus |
-| RP Ussid | 151 | ei | Kiirus, Ussid |
-| RP Virmalised | 161 | ei | Kiirus, Laius |
+| RP Topeltlained | 142 | jah | Kiirus, Laius |
+| RP Kastlained | 169 | jah | Kiirus, Kõrgus |
+| RP Ussid | 170 | ei | Kiirus, Ussid |
+| RP Virmalised | 171 | ei | Kiirus, Laius |
+| RP Hoovused | 220 | jah (rahulik) | Kiirus, Rahu |
 
 ID-d tulevad WLED-i vabadest kohtadest. Kontrolli pärast uuendust: `http://192.168.0.199/json/eff`.
 
@@ -107,8 +127,8 @@ ID-d tulevad WLED-i vabadest kohtadest. Kontrolli pärast uuendust: `http://192.
 
 | Nr | Nimi |
 |---|---|
-| 3 | Heli: GEQ (boot) |
-| 4–8 | Heli: Ripple Peak, Waverly, Funky Plank, DJ Light kaar, kaks gruppi |
+| 1–2 | Vanad 1D presetid (maatriksiga ei tööta õigesti) |
+| 3–8 | Heli: GEQ, Ripple Peak, Waverly, Funky Plank, DJ Light kaar, kaks gruppi |
 | 9–10 | Psy: sädemed, Psy: kauged lõigud |
 | 11 | Psy pidu (playlist) |
 | 12 | Segmendid: üles + püstised |
@@ -116,29 +136,34 @@ ID-d tulevad WLED-i vabadest kohtadest. Kontrolli pärast uuendust: `http://192.
 | 16 | Strobo pidu (playlist) |
 | 17–20 | RP Topeltlained, RP Kastlained, RP Ussid, RP Virmalised |
 | 21 | RP ruumiline pidu (playlist) |
+| 22 | Test: ribade värvid (boot, ilma helita) |
+| 23 | RP Hoovused |
+| 24–29 | Nice, Nice 2, Välk, Nice 3, Nuce4, Nice 6 (ülemised + püstised eraldi) |
+| 30 | Test (playlist 24, 25, 27, 28) |
 
 ---
 
 ## Püsivara uuendamine
 
-1. Muuda `firmware/rp_effects.h` → GitHub ehitab automaatselt (Actions → „RP firmware").
-2. Valmis fail: **Releases** → uusim `rp-N` → `WLED_0.15.4_ESP32.bin`
-   (või otse `https://raw.githubusercontent.com/shamaniakk/WLED/fw/rp.bin`).
+1. Muuda `firmware16/rp_effects.cpp` → GitHub ehitab automaatselt (Actions → „RP firmware"; võtab WLED v16.0.1 ja lisab usermodi).
+2. Valmis fail: **Releases** → uusim `rp-N`, või otse `https://raw.githubusercontent.com/shamaniakk/WLED/fw/rp.bin`.
 3. Ava `http://192.168.0.199/update`, vali fail, **Update!** Oota ~1 min.
 4. Seaded, presetid ja ledmap jäävad alles.
+
+**Tähelepanu:** WLED-i enda uuendus (ametlik fail) kustutab laua efektid. Siis tuleb ehitada uus püsivara selle WLED-i versiooni peale (`WLED_REF` töövoos).
 
 **Turvamehhanism:** kui uus püsivara jookseb 5 korda järjest kiiresti kokku, paneb WLED ise eelmise püsivara tagasi (RP efektid kaovad). Siis vaata diagnostikat enne kui uuesti proovid.
 
 ### Diagnostika
 
-`http://192.168.0.199/json/info` → `u` → `RP diag`, näiteks `v2 boot3 kr0 fx0 m0 t0s r0 heap150088`:
+`http://192.168.0.199/json/info` → `u` → `RP diag`, näiteks `v6 boot3 kr0 fx0 m0 t0s r0 heap101372`:
 
 | Väli | Tähendus |
 |---|---|
 | `v` | püsivara versioon (`RP_FW_VER`) |
 | `boot` | viimase käivituse põhjus (1 toide, 3 tarkvara, 4 paanika, 5–7 watchdog, 9 pingelang) |
 | `kr` | kokkujooksmisi alates toite sisselülitamisest |
-| `fx` | mis RP efekt jooksis kokkujooksmise hetkel (0 = mitte ükski, 1 Topelt, 2 Kast, 3 Ussid, 4 Virmalised) |
+| `fx` | mis RP efekt jooksis kokkujooksmise hetkel (0 = mitte ükski, 1 Topelt, 2 Kast, 3 Ussid, 4 Virmalised, 5 Hoovused) |
 | `m` | segmendi 0 efekti ID kokkujooksmise hetkel |
 | `t` | mitu sekundit seade enne seda töötas |
 | `r` | kokkujooksmise põhjuse kood |
