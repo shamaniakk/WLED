@@ -4,7 +4,7 @@
 #include "wled.h"
 #include "esp_system.h"
 
-#define RP_FW_VER 5
+#define RP_FW_VER 6
 RTC_NOINIT_ATTR static uint32_t rp_magic, rp_infx, rp_mode, rp_up, rp_crashes, rp_c_fx, rp_c_mode, rp_c_up, rp_c_rr;
 static uint32_t rp_boot_rr = 0;
 #define RP_ENTER(n) rp_infx = (n)
@@ -27,17 +27,17 @@ static void rpInit() {
     float tx;
     if (c < 6)       tx = -(55.0f + ((5 - c) * 8 + 3.5f) * 6.383f);
     else if (c < 20) tx = 657.0f - ((19 - c) * 7 + 3.0f) * 6.452f;
-    else             tx = 714.0f + 55.0f + ((c - 20) * 8 + 3.5f) * 6.383f;
+    else             tx = 714.0f + 55.0f + ((c - 20) * 10 + 4.5f) * 6.25f;   // TR: 10 px per column
     uTop[c] = (tx - X0) / XW;
   }
   for (int r = 0; r < 73; r++) {
-    float z = (r < 8) ? 1000.0f : 43.0f + (72 - r) * 12.5f;
+    float z = (r < 10) ? 1000.0f : 43.0f + (72 - r) * 12.5f;   // rows 8-9 belong to TL/TR (only F04/F09 tips share them)
     vRow[r] = (z - Z0) / ZH;
   }
   ready = true;
 }
 
-static inline float rpU(int c, int r) { c = constrain(c, 0, 25); return (r < 8) ? uTop[c] : uVert[c]; }
+static inline float rpU(int c, int r) { c = constrain(c, 0, 25); return (r < 8 || (r < 10 && (c < 6 || c >= 20))) ? uTop[c] : uVert[c]; }
 static inline float rpV(int r) { r = constrain(r, 0, 72); return vRow[r]; }
 
 static inline uint32_t palc(uint8_t idx, float e) {
