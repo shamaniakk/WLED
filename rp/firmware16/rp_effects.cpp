@@ -4,7 +4,7 @@
 #include "wled.h"
 #include "esp_system.h"
 
-#define RP_FW_VER 6
+#define RP_FW_VER 7
 RTC_NOINIT_ATTR static uint32_t rp_magic, rp_infx, rp_mode, rp_up, rp_crashes, rp_c_fx, rp_c_mode, rp_c_up, rp_c_rr;
 static uint32_t rp_boot_rr = 0;
 #define RP_ENTER(n) rp_infx = (n)
@@ -26,7 +26,7 @@ static void rpInit() {
     uVert[c] = (vx - X0) / XW;
     float tx;
     if (c < 6)       tx = -(55.0f + ((5 - c) * 8 + 3.5f) * 6.383f);
-    else if (c < 20) tx = 657.0f - ((19 - c) * 7 + 3.0f) * 6.452f;
+    else if (c < 20) tx = vx;   // TF is mapped so that column c sits right above front strip column c
     else             tx = 714.0f + 55.0f + ((c - 20) * 10 + 4.5f) * 6.25f;   // TR: 10 px per column
     uTop[c] = (tx - X0) / XW;
   }
