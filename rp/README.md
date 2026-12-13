@@ -10,7 +10,7 @@ Laua ehitus (joonised, lõikelehed, juhtmestus, kaitsmed) on sellest eraldi.
 | `firmware16/` | Laua oma efektid WLED 16 jaoks (usermod `rp_effects.cpp` + `library.json`) – **kasutusel** |
 | `firmware/` | Vana versioon WLED 0.15.4 jaoks (`rp_effects.h`, `apply.py`) – ainult ajalugu |
 | `wled/` | Kontrolleri seadete, presetite ja ledmapi varukoopiad |
-| `lab/` | Efektilabor – brauseris avatav leht efektide katsetamiseks enne WLED-i viimist |
+| `lab/` | Efektilabor (`efektilabor.html`) – leht efektide katsetamiseks enne WLED-i viimist; `milkdrop.html` – MilkDropi pilt otse lauale (vt allpool) |
 
 Püsivara ehitab GitHub ise (`.github/workflows/rp-firmware.yml`), kui `rp/` kausta midagi muutub.
 
@@ -111,7 +111,7 @@ Volditud ülemise ääre tõttu peab ülemiste segment katma **kõik read 0–9*
 - WLED **16.0.1** + AudioReactive (PDM-mikrofon, pinid 32/15) + laua efektid (usermod `RP_effects`)
 - Boot-preset: 22 (testvärvid)
 
-### Laua efektid (püsivaras, RP_FW_VER 7)
+### Laua efektid (püsivaras, RP_FW_VER 8)
 
 | Efekt | ID | Heli | Liugurid |
 |---|---|---|---|
@@ -120,8 +120,21 @@ Volditud ülemise ääre tõttu peab ülemiste segment katma **kõik read 0–9*
 | RP Ussid | 170 | ei | Kiirus, Ussid |
 | RP Virmalised | 171 | ei | Kiirus, Laius |
 | RP Hoovused | 220 | jah (rahulik) | Kiirus, Rahu |
+| RP Pikne | uus (v8) | jah | Kiirus, Helk |
+| RP Jooksja | uus (v8) | jah | Kiirus, Saba |
+| RP Vastamisi | uus (v8) | jah | Kiirus, Helk |
+| RP Kogunemine | uus (v8) | jah | Tempo, Hoidmine |
 
-ID-d tulevad WLED-i vabadest kohtadest. Kontrolli pärast uuendust: `http://192.168.0.199/json/eff`.
+**Riba kaupa efektid (v8, „mööda lauda"):** 13 püstist riba on järjekorras ümber laua (L06 … L02, F02 … F13, R02 … R06) ja neid juhitakse ükshaaval; ülemine äär näitab seda, mis on tema all. Enamasti on laud pime ja põleb 1–4 riba.
+
+- **RP Pikne** – iga löögi peale sähvatab välk ribalt ribale üle laua (vasakult, paremalt, keskelt laiali, juhuslikust kohast): valge löök, järellöök, värviline järelhelk. Hi-hat viskab valgeid sädemeid. *Kiirus* = välgu kiirus, *Helk* = järelhelgi pikkus.
+- **RP Jooksja** – komeet kihutab ümber laua edasi-tagasi. Bass määrab kõrguse, löök teeb pea valgeks ja saadab kaja vastassuunas mööda ribade tippe. *Saba* = saba pikkus.
+- **RP Vastamisi** – kaks jooksjat stardivad laua otstest (üks ribade alumises, teine ülemises pooles), kiirendavad ja kohtuvad järgmise löögi peal; plahvatus jookseb mõlemale poole laiali. *Kiirus* = plahvatuse kiirus, *Helk* = järelhelk.
+- **RP Kogunemine** – iga löök süütab järgmise riba ja see jääb põlema (hingab bassiga). Kui kõik 13 põlevad: 4 valget sähvatust (0,36 s, ~11 Hz) ja ribad kustuvad kiire jooksuna; siis uus ring teises järjekorras. *Tempo* = 1–3 riba löögi kohta, *Hoidmine* = põlema jäänud ribade heledus.
+
+Kui 2 s pole lööki olnud, tiksuvad efektid ise 2 korda sekundis nõrgemalt edasi, nii et vaikuses laud ei sure. Sama loogika on efektilaboris (`lab/efektilabor.html`, näited „Mööda lauda") – kui muudad üht, muuda ka teist. Kõrgused on riba enda pikkuse suhtes; ribade pikkused on koodis tabelina `SROWS` (kui kalibreerimine ribade pikkusi oluliselt muudab, uuenda seda).
+
+ID-d tulevad WLED-i vabadest kohtadest. Kontrolli pärast uuendust: `http://192.168.0.199/json/eff` (v8 nelja uue efekti ID-d kirjuta siia tabelisse pärast esimest uuendust ja tee neile presetid).
 
 ### Presetid
 
@@ -140,6 +153,28 @@ ID-d tulevad WLED-i vabadest kohtadest. Kontrolli pärast uuendust: `http://192.
 | 23 | RP Hoovused |
 | 24–29 | Nice, Nice 2, Välk, Nice 3, Nuce4, Nice 6 (ülemised + püstised eraldi) |
 | 30 | Test (playlist 24, 25, 27, 28) |
+
+---
+
+## MilkDrop lauale (`lab/milkdrop.html`)
+
+Leht mängib brauseris MilkDropi (Butterchurn, ~245 presetit) ja saadab pildi otse lauale. Midagi paigaldada pole vaja.
+
+1. Ava `lab/milkdrop.html` **otse kettalt** Chrome'is (mitte üle HTTPS-i – siis brauser lauaga ühendust ei luba). Vajab internetti (Butterchurn tuleb unpkg.com-ist).
+2. Vali heli: **Mikrofon / line-in** või **Arvuti heli** (jagamise aknas linnuke „Jaga ka heli").
+3. Vajuta **Saada lauale**. Kui saatmine lõpeb, jätkab laud 2,5 s pärast oma presetiga.
+4. Hoia aken nähtaval – peidetud aknas brauser pilti ei joonista.
+
+Kuidas see töötab:
+
+- Pilt läheb **DDP-na üle WLED-i WebSocketi** (`ws://IP/ws`, esimene bait `2`; olemas alates WLED 16). Lahtri indeks = `rida × 26 + veerg`; eeldab, et WLED-i Sync-seadetes arvestab realtime ledmapi (`if.live.rlm: true`, praegu nii) ja realtime-gamma on väljas (`no-gc: true`) – gamma teeb leht ise.
+- Paigutus „Tegelik": iga riba loeb pilti oma päris X-koha pealt (tabel ülal), mitte ühtlase 26 veeru järgi.
+- **Kaader saadetakse kahes jaos poole kaadri vahega.** ESP32 TCP-aken on ~5,7 kB, kaader 5,8 kB; korraga saates tükeldub viimane pakett, WLED viskab selle ära ja laud näitab ainult iga teist kaadrit (mõõdetud: 30 → 17 k/s; kahes jaos kõik 30).
+- Lagi on ~30 k/s: 900 LED-i väljastus võtab ~27 ms.
+
+**Ettevaatust (13.12.2026):** esimeste katsete ajal jooksis kontroller kokku ja taaskäivitus 4 korda järjest (`kr4 … t0s r7`, viimased juba käivitumise ajal). Tõenäoline seletus kordustele: leht ühendas end kohe uuesti ja saatis kaadreid alles käivituvale kontrollerile. Esimese kokkujooksmise põhjus pole teada (katse ajal oli saatmine veel põhilõimes, järjekord kuhjus 15 kB-ni). Nüüd ühendab leht alles siis, kui kontroller on vähemalt 20 s üleval olnud, ja pärast katkestust ootab 5 s. Hilisemad katsed (Node 30 s, leht 35 s) läksid kokkujooksmiseta, aga pikka (tundidepikkust) jooksu pole veel tehtud – enne peol kasutamist proovi kodus pikemalt ja vaata `RP diag` üle.
+
+Kui WebSocketi tee osutub ebakindlaks, on varuplaan saata sama pilt UDP-DDP-na (port 4048) väikese kohaliku sillaprogrammi kaudu – see on WLED-i tavaline ja ammu kasutusel olev tee.
 
 ---
 
@@ -163,7 +198,7 @@ ID-d tulevad WLED-i vabadest kohtadest. Kontrolli pärast uuendust: `http://192.
 | `v` | püsivara versioon (`RP_FW_VER`) |
 | `boot` | viimase käivituse põhjus (1 toide, 3 tarkvara, 4 paanika, 5–7 watchdog, 9 pingelang) |
 | `kr` | kokkujooksmisi alates toite sisselülitamisest |
-| `fx` | mis RP efekt jooksis kokkujooksmise hetkel (0 = mitte ükski, 1 Topelt, 2 Kast, 3 Ussid, 4 Virmalised, 5 Hoovused) |
+| `fx` | mis RP efekt jooksis kokkujooksmise hetkel (0 = mitte ükski, 1 Topelt, 2 Kast, 3 Ussid, 4 Virmalised, 5 Hoovused, 6 Pikne, 7 Jooksja, 8 Vastamisi, 9 Kogunemine) |
 | `m` | segmendi 0 efekti ID kokkujooksmise hetkel |
 | `t` | mitu sekundit seade enne seda töötas |
 | `r` | kokkujooksmise põhjuse kood |

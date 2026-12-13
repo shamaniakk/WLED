@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="et">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Random Pulse × MilkDrop</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* Sama käekiri mis efektilaboril: tume kask, soe LED-oranž, Archivo. */
+:root{color-scheme:dark;--bg:#17120f;--pane:#221b17;--pane2:#2c231e;--line:#3d322b;--ink:#f1e9df;--mute:#b4a596;--acc:#ff8a3d;--acc2:#3fd0d8}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+h1{font-size:clamp(24px,4vw,36px);line-height:1.05;margin:0;font-weight:800;text-wrap:balance}
+h2{font-size:16px;margin:0 0 10px;font-weight:600}
+.top{padding:18px max(4vw,14px) 8px;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline}
+.top p{margin:0;color:var(--mute);font-size:14px}
+.wrap{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:16px;padding:8px max(4vw,14px) 40px}
+@media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}}
+.stage{position:sticky;top:8px;align-self:start}
+@media(max-width:900px){.stage{position:relative;top:0}}
+.fig{position:relative;width:100%;background:#0b0908;border-radius:14px;overflow:hidden;border:1px solid var(--line);margin-bottom:10px}
+.fig canvas{display:block;width:100%;height:100%}
+.fig.md{aspect-ratio:872/292}
+.fig.tb{aspect-ratio:1437/520}
+.fig span{position:absolute;left:10px;top:8px;font-size:12px;color:var(--mute);background:#0b0908b0;padding:1px 7px;border-radius:999px}
+.card{background:var(--pane);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+button,select,input[type=text]{font:inherit;font-size:15px;color:var(--ink);background:var(--pane2);border:1px solid var(--line);border-radius:8px;min-height:40px;padding:6px 12px}
+select,input[type=text]{width:100%}
+button{cursor:pointer}button:hover{border-color:var(--mute)}
+button.on{background:var(--acc);border-color:var(--acc);color:#1b120c}
+button.big{font-weight:600;min-height:46px;padding:6px 18px}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
+.m{height:6px;background:var(--pane2);border-radius:3px;overflow:hidden;margin-top:10px}.m i{display:block;height:100%;width:0;background:var(--acc)}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 10px;margin-top:10px}
+label.s{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:2px 8px;font-size:13px;color:var(--mute);align-items:center}
+label.s input,label.s select{grid-column:1/-1;width:100%;accent-color:var(--acc)}
+label.s b{text-align:right;color:var(--ink);font-weight:600}
+label.c{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--mute)}
+label.c input{accent-color:var(--acc);width:18px;height:18px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.row:first-of-type{margin-top:0}
+.grow{flex:1}
+.tag{font-size:13px;color:var(--mute)}
+.warn{font-size:13px;color:#ffc48f;margin:8px 0 0}
+.note{font-size:13px;color:var(--mute);margin:8px 0 0}
+</style>
+</head>
+<body>
+<div class="top"><h1>Random Pulse × MilkDrop</h1><p>MilkDrop mängib siin lehel ja pilt läheb otse laua LED-idele.</p></div>
+<div class="wrap">
+ <div class="stage">
+  <div class="fig md"><canvas id="md" width="872" height="292"></canvas><span>MilkDrop</span></div>
+  <div class="fig tb"><canvas id="tb"></canvas><span>Laud (lahtivolditud)</span></div>
+  <p class="note">Alumine pilt näitab täpselt neid värve, mis lauale saadetakse. Hoia see aken nähtaval – peidetud või minimeeritud aknas brauser pilti ei joonista ja laud läheb paari sekundi pärast oma efekti peale tagasi.</p>
+ </div>
+ <div>
+  <div class="card">
+   <h2>Laud</h2>
+   <div class="row"><button class="big" id="go">Saada lauale</button><span class="tag grow" id="st">ei saada</span></div>
+   <p class="warn" id="https" hidden>See leht on avatud üle HTTPS-i – brauser ei luba siit lauaga ühendust. Ava fail otse kettalt (topeltklõps failil milkdrop.html).</p>
+   <div class="grid2">
+    <label class="s">Heledus <b id="bri_v"></b><input type="range" id="bri" min="5" max="100" step="1"></label>
+    <label class="s">Kontrast (gamma) <b id="gam_v"></b><input type="range" id="gam" min="1" max="3" step="0.1"></label>
+    <label class="s">Küllastus <b id="sat_v"></b><input type="range" id="sat" min="0" max="2.5" step="0.05"></label>
+    <label class="s">Sujuvus <b id="smo_v"></b><input type="range" id="smo" min="0" max="100" step="1"></label>
+    <label class="s">Paigutus<select id="geo"><option value="1">Tegelik (ribade päris asukohad)</option><option value="0">Maatriks 26 × 73 (nagu WLED-i efektid)</option></select></label>
+    <label class="s">Kaadrisagedus<select id="fps"><option>20</option><option>25</option><option>30</option></select></label>
+   </div>
+   <div class="row"><input type="text" id="ip" class="grow" aria-label="Kontrolleri IP" spellcheck="false"></div>
+   <p class="note">Kui saatmine lõpeb, jätkab laud 2,5 s pärast oma presetiga. Laua üldheledus (WLED-i liugur) kehtib ka siin.</p>
+  </div>
+  <div class="card">
+   <h2>Heli</h2>
+   <div class="row"><button id="mic">Mikrofon / line-in</button><button id="sys">Arvuti heli</button></div>
+   <div class="row"><select id="dev" hidden aria-label="Helisisend"></select></div>
+   <div class="m"><i id="lvl"></i></div>
+   <p class="note" id="au">Heli pole veel valitud – pilt liigub, aga muusikale ei reageeri.</p>
+  </div>
+  <div class="card">
+   <h2>Preset</h2>
+   <div class="row"><select id="ps" aria-label="Preset"></select></div>
+   <div class="row"><button id="prev">←</button><button id="rnd">Juhuslik</button><button id="next">→</button><button id="fav" title="Märgi lemmikuks">★ Lemmik</button></div>
+   <div class="grid2">
+    <label class="s">Vaheta ise<select id="cyc"><option value="0">ei vaheta</option><option value="15">15 s järel</option><option value="30">30 s järel</option><option value="60">1 min järel</option><option value="180">3 min järel</option></select></label>
+    <label class="c"><input type="checkbox" id="onlyFav">Ainult lemmikud</label>
+   </div>
+   <p class="note" id="pn"></p>
+  </div>
+ </div>
+</div>
+<script src="https://unpkg.com/butterchurn@2.6.7/lib/butterchurn.min.js"></script>
+<script src="https://unpkg.com/butterchurn-presets@2.4.7/lib/butterchurnPresets.min.js"></script>
+<script src="https://unpkg.com/butterchurn-presets@2.4.7/lib/butterchurnPresetsExtra.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const W=26,H=73,N=W*H;          // WLED-i maatriks
+const SW=218,SH=146,AVG=7;      // vahepilt, millest lahtrid loetakse; iga lahter on AVG piksli keskmine (~45 mm)
+const CH=400;                   // pikslit ühes DDP-paketis (peab mahtuma ühte TCP segmenti)
+// Ribade asukohad lahtivolditud laual (mm), README tabelist. Veerud 2k ja 2k+1 on riba k.
+const XS=[-301.5,-215.5,-129.5,123.5,209.5,299,381.5,423,515.5,601.5,843.5,929.5,1015.5],PAD=60;
+const X0=XS[0]-PAD,XW=XS[12]-XS[0]+2*PAD,colU=c=>(XS[c>>1]-X0)/XW;
+
+const S={ip:'192.168.0.199',fps:30,bri:100,gam:2.2,sat:1.3,smo:10,geo:1,cyc:30,onlyFav:false,fav:[],preset:''};
+try{Object.assign(S,JSON.parse(localStorage.getItem('rp-milkdrop')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('rp-milkdrop',JSON.stringify(S))}catch(e){}};
+const fav=new Set(S.fav);
+
+// ---------- MilkDrop (Butterchurn) ----------
+const bc=window.butterchurn&&(butterchurn.default||butterchurn);
+const packs=[window.butterchurnPresets,window.butterchurnPresetsExtra].filter(Boolean).map(p=>(p.default||p).getPresets());
+const P=Object.assign({},...packs),names=Object.keys(P).sort((a,b)=>a.toLowerCase().localeCompare(b.toLowerCase()));
+const md=$('md'),ac=new AudioContext(),viz=bc.createVisualizer(ac,md,{width:md.width,height:md.height,pixelRatio:1,textureRatio:1});
+document.addEventListener('pointerdown',()=>ac.resume(),{once:true});
+
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let cycT=0;
+function fillPresets(){$('ps').innerHTML=names.map(n=>`<option value="${esc(n)}">${fav.has(n)?'★ ':''}${esc(n)}</option>`).join('');$('ps').value=S.preset;
+ $('pn').textContent=`${names.length} presetit, lemmikuid ${fav.size}. Märgi ★-ga need, mis laual hästi välja näevad.`}
+function list(){return S.onlyFav&&fav.size?names.filter(n=>fav.has(n)):names}
+function setPreset(n,blend=2.7){if(!P[n])return;S.preset=n;viz.loadPreset(P[n],blend);$('ps').value=n;$('fav').classList.toggle('on',fav.has(n));cycT=performance.now();save()}
+function step(d){const L=list(),i=L.indexOf(S.preset);setPreset(L[((i<0?0:i+d)%L.length+L.length)%L.length])}
+function rnd(){const L=list();if(L.length<2)return setPreset(L[0]);let n;do n=L[Math.random()*L.length|0];while(n===S.preset);setPreset(n)}
+$('ps').onchange=e=>setPreset(e.target.value);
+$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);$('rnd').onclick=rnd;
+$('fav').onclick=()=>{fav.has(S.preset)?fav.delete(S.preset):fav.add(S.preset);S.fav=[...fav];save();fillPresets();$('fav').classList.toggle('on',fav.has(S.preset))};
+$('cyc').value=S.cyc;$('cyc').onchange=e=>{S.cyc=+e.target.value;cycT=performance.now();save()};
+$('onlyFav').checked=S.onlyFav;$('onlyFav').onchange=e=>{S.onlyFav=e.target.checked;save()};
+
+// ---------- Heli ----------
+const meter=ac.createAnalyser();meter.fftSize=512;const mbuf=new Uint8Array(meter.fftSize);
+let src=null,stream=null;
+const RAW={echoCancellation:false,noiseSuppression:false,autoGainControl:false};
+function useStream(s,label){if(src){viz.disconnectAudio(src);src.disconnect()}if(stream)stream.getTracks().forEach(t=>t.stop());
+ stream=s;ac.resume();src=ac.createMediaStreamSource(s);viz.connectAudio(src);src.connect(meter);$('au').textContent='Heli: '+label}
+async function mic(id){try{const s=await navigator.mediaDevices.getUserMedia({audio:Object.assign({},RAW,id?{deviceId:{exact:id}}:{})});
+  useStream(s,s.getAudioTracks()[0].label||'mikrofon');$('mic').classList.add('on');$('sys').classList.remove('on');
+  const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput'),cur=s.getAudioTracks()[0].getSettings().deviceId;
+  $('dev').innerHTML=ds.map(d=>`<option value="${esc(d.deviceId)}">${esc(d.label||'sisend')}</option>`).join('');$('dev').value=cur;$('dev').hidden=ds.length<2
+ }catch(e){$('au').textContent='Helisisendit ei saanud avada: '+e.message}}
+async function sys(){try{const s=await navigator.mediaDevices.getDisplayMedia({video:true,audio:RAW,systemAudio:'include'});
+  if(!s.getAudioTracks().length){s.getTracks().forEach(t=>t.stop());$('au').textContent='Heli ei tulnud kaasa. Vali jagamise aknas "Kogu ekraan" või vaheleht ja pane linnuke "Jaga ka heli".';return}
+  useStream(s,'arvuti heli');$('sys').classList.add('on');$('mic').classList.remove('on');$('dev').hidden=true
+ }catch(e){$('au').textContent='Arvuti heli ei saanud avada: '+e.message}}
+$('mic').onclick=()=>mic();$('sys').onclick=sys;$('dev').onchange=e=>mic(e.target.value);
+
+// ---------- Pildist LED-ideks ----------
+const sc=document.createElement('canvas');sc.width=SW;sc.height=SH;const sx=sc.getContext('2d',{willReadFrequently:true});
+const lut=new Int32Array(N),cur=new Float32Array(N*3),out=new Uint8Array(N*3),G=new Uint8Array(256),mask=new Uint8Array(N).fill(1);
+function mkLut(){for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+  // Tegelik paigutus: riba mõlemad veerud loevad sama X-i; paaritu veerg on füüsiliselt pool rida kõrgemal.
+  const u=S.geo?colU(x):(x+.5)/W,v=S.geo?(y+(x&1?.25:.75))/H:(y+.5)/H;
+  const px=Math.max(0,Math.min(SW-AVG,Math.round(u*SW-AVG/2))),py=Math.min(SH-1,v*SH|0);lut[y*W+x]=(py*SW+px)*4}}
+function mkGamma(){for(let v=0;v<256;v++)G[v]=Math.round(255*Math.pow(v/255,S.gam)*S.bri/100)}
+const c8=v=>v<0?0:v>255?255:v|0;
+function sample(dt){sx.drawImage(md,0,0,SW,SH);const d=sx.getImageData(0,0,SW,SH).data,k=S.smo?1-Math.exp(-dt/(S.smo*.004)):1,sat=S.sat;
+ for(let i=0,j=0;i<N;i++,j+=3){let p=lut[i],r=0,g=0,b=0;for(let q=0;q<AVG;q++,p+=4){r+=d[p];g+=d[p+1];b+=d[p+2]}
+  r=cur[j]+=(r/AVG-cur[j])*k;g=cur[j+1]+=(g/AVG-cur[j+1])*k;b=cur[j+2]+=(b/AVG-cur[j+2])*k;
+  const l=.299*r+.587*g+.114*b;out[j]=G[c8(l+(r-l)*sat)];out[j+1]=G[c8(l+(g-l)*sat)];out[j+2]=G[c8(l+(b-l)*sat)]}}
+
+for(const k of['bri','gam','sat','smo']){const el=$(k),show=()=>$(k+'_v').textContent=k==='bri'?S.bri+'%':k==='smo'?(S.smo*4)+' ms':S[k];
+ el.value=S[k];show();el.oninput=()=>{S[k]=+el.value;show();mkGamma();save()}}
+$('geo').value=S.geo;$('geo').onchange=e=>{S.geo=+e.target.value;mkLut();save()};
+if(![20,25,30].includes(S.fps))S.fps=30;$('fps').value=S.fps;$('fps').onchange=e=>{S.fps=+e.target.value;save()};
+$('ip').value=S.ip;$('ip').onchange=e=>{S.ip=e.target.value.trim();save();if(sending){stop();start()}};
+
+// ---------- Laua eelvaade ----------
+const tb=$('tb'),tc=tb.getContext('2d');
+function fit(){const d=Math.min(2,devicePixelRatio||1);tb.width=tb.clientWidth*d;tb.height=tb.clientHeight*d}
+addEventListener('resize',fit);
+function drawTable(){const w=tb.width,h=tb.height,m=h*.06,rh=(h-2*m)/H,pw=Math.max(2,w/400);tc.fillStyle='#0b0908';tc.fillRect(0,0,w,h);
+ for(let i=0,j=0;i<N;i++,j+=3){if(!mask[i])continue;const x=i%W,y=i/W|0;
+  // eelvaates gamma tagasi, muidu paistab ekraanil tumedam kui LED-idel
+  tc.fillStyle=`rgb(${Math.sqrt(out[j]/255)*255|0},${Math.sqrt(out[j+1]/255)*255|0},${Math.sqrt(out[j+2]/255)*255|0})`;
+  tc.fillRect(colU(x)*w+(x&1?.2:-1.2)*pw,m+y*rh,pw,rh+.5)}}
+
+// ---------- Saatmine: DDP üle WebSocketi (WLED 16+) ----------
+// Ühendus ja ajastus on eraldi töölõimes, sest lehe põhilõim on joonistamisega kinni ja taimerid hilinevad seal.
+// Sõnum = 1 bait protokolli (2 = DDP) + 10 baiti DDP päist + RGB. Viimasel paketil on push-lipp.
+// Kaader läheb teele kahes jaos, poole kaadri vahega. ESP32 TCP-aken on ~5,7 kB ja terve kaader (5,8 kB)
+// sinna korraga ei mahu: viimane pakett tükeldub ja WLED viskab pooliku sõnumi (koos push-lipuga) minema,
+// nii et laud näitaks ainult iga teist kaadrit (mõõdetud 13.12.2026: korraga 30 → 17 k/s, kahes jaos kõik 30).
+function sender(N,CH){
+ const pk=[];for(let o=0;o<N;o+=CH){const n=Math.min(CH,N-o),b=new Uint8Array(11+n*3),bo=o*3,bl=n*3;
+  b[0]=2;b[1]=0x40|(o+n>=N?1:0);b[3]=0x0B;b[4]=1;b[5]=bo>>>24;b[6]=bo>>>16&255;b[7]=bo>>>8&255;b[8]=bo&255;b[9]=bl>>8;b[10]=bl&255;pk.push({b,bo,bl})}
+ const HALF=Math.ceil(pk.length/2);let ws=null,ip='',on=false,half=0,sent=0,skipped=0;
+ const put=(s,px,a,z)=>{for(let i=a;i<z;i++){const p=pk[i];p.b.set(px.subarray(p.bo,p.bo+p.bl),11);s.send(p.b)}};
+ // Katkenud ühendust töölõim ise ei taasta – põhileht kontrollib enne, et laud oleks korralikult käivitunud (vt probe).
+ function connect(){const s=ws=new WebSocket('ws://'+ip+'/ws');s.binaryType='arraybuffer';
+  s.onopen=()=>postMessage({st:'ühendatud',up:1});
+  s.onclose=()=>{if(ws!==s)return;ws=null;clearTimeout(half);half=0;postMessage({down:1})}}
+ onmessage=e=>{const m=e.data;
+  if(m.start){ip=m.start;if(!ws)connect()}
+  else if(m.stop){clearTimeout(half);half=0;if(ws){const s=ws;ws=null;s.close()}}
+  else if(m.px){const s=ws,px=m.px;if(!s||s.readyState!==1)return;
+   if(half||s.bufferedAmount>2*N*3){skipped++;return}   // laud ei jõua järele: jäta kaader vahele, ära kuhja järjekorda
+   put(s,px,0,HALF);half=setTimeout(()=>{half=0;if(s.readyState===1){put(s,px,HALF,pk.length);sent++}},500/m.fps)}};
+ setInterval(()=>{if(ws&&ws.readyState===1)postMessage({st:'saadan '+sent+' k/s'+(skipped?', vahele jäi '+skipped:'')});sent=skipped=0},1000)}
+const wk=new Worker(URL.createObjectURL(new Blob([`(${sender})(${N},${CH})`],{type:'text/javascript'})));
+let sending=false,linked=false,lastSend=0,wsSt='',devSt='',gen=0,probeT=0;
+const setSt=()=>$('st').textContent=sending?[wsSt,devSt].filter(Boolean).join(' · '):'ei saada';
+wk.onmessage=e=>{const m=e.data;if(m.up)linked=true;
+ if(m.down){linked=false;devSt='';if(sending){wsSt='ühendus katkes, ootan…';clearTimeout(probeT);probeT=setTimeout(probe,5000,gen)}}else wsSt=m.st;setSt()};
+function send(){if(!linked)return;const px=out.slice();wk.postMessage({px,fps:S.fps},[px.buffer])}
+// Ühenda alles siis, kui laud on vähemalt 20 s üleval olnud. Kui kontroller teeb taaskäivituse ja leht hakkab
+// talle kohe uuesti kaadreid saatma, jookseb ta käivitumise ajal kokku ja jääb ringi käima (juhtus 13.12.2026).
+async function probe(g){if(g!==gen||!sending)return;let up=-1;
+ try{up=(await(await fetch(`http://${S.ip}/json/info`,{signal:AbortSignal.timeout(3000)})).json()).uptime}catch(e){}
+ if(g!==gen||!sending)return;
+ if(up>=20){wsSt='ühendan…';setSt();wk.postMessage({start:S.ip});loadMask()}
+ else{wsSt=up<0?'laud ei vasta, proovin uuesti…':'laud alles käivitub, ootan…';setSt();probeT=setTimeout(probe,3000,g)}}
+async function loadMask(){try{const m=await(await fetch(`http://${S.ip}/ledmap.json`)).json();
+  if(m.width===W&&m.height===H&&m.map.length===N)for(let i=0;i<N;i++)mask[i]=m.map[i]>=0?1:0}catch(e){}}
+function start(){sending=true;$('go').classList.add('on');$('go').textContent='Saadan – peata';wsSt='ühendan…';setSt();probe(++gen)}
+function stop(){sending=false;linked=false;gen++;clearTimeout(probeT);$('go').classList.remove('on');$('go').textContent='Saada lauale';wk.postMessage({stop:1});wsSt=devSt='';setSt()}
+$('go').onclick=()=>sending?stop():start();
+if(location.protocol==='https:')$('https').hidden=false;
+setInterval(async()=>{if(!linked)return;try{const j=await(await fetch(`http://${S.ip}/json/info`,{signal:AbortSignal.timeout(3000)})).json();if(!linked)return;
+  devSt=j.live&&j.lm==='DDP'?`laud näitab ${j.leds.fps} k/s`:j.live?`laual on ees teine allikas (${j.lm})`:'laud ei võta pilti vastu (vaja WLED 16+)'}catch(e){devSt='laud ei vasta'}setSt()},4000);
+
+// ---------- Tsükkel ----------
+let last=performance.now();
+function loop(t){requestAnimationFrame(loop);const dt=Math.min(.1,(t-last)/1000);last=t;
+ viz.render();sample(dt);drawTable();
+ if(sending&&t-lastSend>=1000/S.fps-3){lastSend=t;send()}
+ if(S.cyc&&t-cycT>S.cyc*1000)rnd();
+ if(src){meter.getByteTimeDomainData(mbuf);let pkv=0;for(let i=0;i<mbuf.length;i++)pkv=Math.max(pkv,Math.abs(mbuf[i]-128));$('lvl').style.width=Math.min(100,pkv/1.28)+'%'}}
+mkLut();mkGamma();fit();fillPresets();
+P[S.preset]?setPreset(S.preset,0):setPreset(names[Math.random()*names.length|0],0);
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

@@ -205,6 +205,75 @@ def('Strobo-värvid (heliga)',{ar:true,d2:true,f2(s,st,ps,t,dt,a){const L=strips
 def('Bassisambad (heliga)',{ar:true,d2:true,f2(s,st,ps,t,dt,a){const L=stripsOf(st,ps);st.prev=st.prev||{};st.h=((st.h||0)+dt*6+(a.peak?30:0))%256;const dec=6+s.sx/12,thr=0.3+(255-s.ix)/255*0.35;for(const k in st.f)st.f[k].e*=Math.exp(-dt*dec);
  L.forEach(k=>{const b=Math.min(15,Math.round(Math.abs(st.cx[k]-0.5)*2*15)),lv=a.fft[b],pv=st.prev[k]||0;if(lv>thr&&lv>pv+0.04)st.f[k]={e:Math.min(1,0.5+lv),c:pal(s,b*16+st.h)};st.prev[k]=lv});
  ps.forEach(p=>{const f=st.f[p.s];if(f&&f.e>0.02)put2(p.i,f.c,f.e)})}});
+// ---- Mööda lauda: riba kaupa juhitud efektid. Sama loogika on püsivaras (rp_effects.cpp: RP Pikne, RP Jooksja, RP Vastamisi, RP Kogunemine).
+// Ribad on järjekorras ümber laua (vasak külg -> esikülg -> parem külg), indeks 0..12. Kaader = iga riba heledus, valge osa ja kõrgusvahemik
+// + mõned lühikesed "täpid". Kõrgus on riba enda pikkuse suhtes (0 = põrand, 1 = riba ülemine ots). Ülemine äär näitab seda, mis on tema all olevatel ribadel.
+const ORD=['L06','L04','L02','F02','F04','F06','F08','F09','F11','F13','R02','R04','R06'],NS=13;
+function frameOf(st,ps){
+ if(!st.map){const cx=new Array(NS).fill(0),cn=new Array(NS).fill(0),vm=new Array(NS).fill(0.01);ps.forEach(p=>{const k=ORD.indexOf(p.s);if(k>=0){cx[k]+=p.u;cn[k]++;vm[k]=Math.max(vm[k],p.v)}});
+  for(let k=0;k<NS;k++)cx[k]=cn[k]?cx[k]/cn[k]:k/(NS-1);
+  st.map=ps.map(p=>{const k=ORD.indexOf(p.s);if(k>=0)return{k,v:p.v/vm[k]};let k0=0;while(k0<NS-2&&p.u>cx[k0+1])k0++;return{k0,fr:Math.max(0,Math.min(1,(p.u-cx[k0])/((cx[k0+1]-cx[k0])||1)))}});
+  st.F={e:new Float32Array(NS),wh:new Float32Array(NS),lo:new Float32Array(NS),hi:new Float32Array(NS),hue:new Float32Array(NS),d:[]}}
+ const F=st.F;F.e.fill(0);F.wh.fill(0);F.d.length=0;return F}
+const fput=(F,k,e,hue,wh,lo,hi)=>{if(k<0||k>=NS||!(e>F.e[k]))return;F.e[k]=e;F.hue[k]=hue;F.wh[k]=wh;F.lo[k]=lo;F.hi[k]=hi};
+const fdot=(F,k,v,hv,e,hue,wh)=>{if(k<0||k>=NS||F.d.length>=12)return;F.d.push({k,v,hv,e,hue,wh})};
+const hot=(s,hue,e,wh)=>{const c=pal(s,hue);e=Math.min(1,e);wh=Math.max(0,Math.min(1,wh));return[(c[0]+(1-c[0])*wh)*e,(c[1]+(1-c[1])*wh)*e,(c[2]+(1-c[2])*wh)*e]};
+function fshow(s,st,ps){const F=st.F;ps.forEach(p=>{const m=st.map[p.i];let r=0,g=0,b=0;
+  if(m.k===undefined){const e=F.e[m.k0]*(1-m.fr)+F.e[m.k0+1]*m.fr;if(e>0.004){const c=hot(s,m.fr<0.5?F.hue[m.k0]:F.hue[m.k0+1],e,F.wh[m.k0]*(1-m.fr)+F.wh[m.k0+1]*m.fr);r=c[0];g=c[1];b=c[2]}}
+  else{const k=m.k,v=m.v;if(F.e[k]>0.01){let w=1;if(v<F.lo[k])w=1-(F.lo[k]-v)*30;else if(v>F.hi[k])w=1-(v-F.hi[k])*30;if(w>0){const c=hot(s,F.hue[k],F.e[k]*Math.min(1,w),F.wh[k]);r=c[0];g=c[1];b=c[2]}}
+   for(const d of F.d)if(d.k===k){const q=Math.abs(v-d.v)/d.hv;if(q<1){const c=hot(s,d.hue,d.e*(1-q*q),d.wh);r=Math.min(1,r+c[0]);g=Math.min(1,g+c[1]);b=Math.min(1,b+c[2])}}}
+  if(r+g+b>0)put2(p.i,[r,g,b],1)})}
+// 1 = päris löök, 2 = asenduslöök (kui 2 s pole lööki olnud, tiksub ise 2 korda sekundis), 0 = ei midagi. st.ivl = löökide vahe (s).
+const beatOf=(st,a,dt,gap)=>{st.sb=(st.sb===undefined?9:st.sb)+dt;st.sr=(st.sr===undefined?9:st.sr)+dt;
+ if(a.peak&&st.sb>gap){if(st.sr>0.2&&st.sr<1.2)st.ivl=st.ivl?st.ivl+(st.sr-st.ivl)*0.3:st.sr;st.sb=0;st.sr=0;return 1}
+ if(st.sr>2&&st.sb>0.5){st.sb=0;return 2}return 0};
+const bassOf=a=>(a.fft[0]+a.fft[1]+a.fft[2]+a.fft[3])/4;
+const bassLvl=(st,a,dt)=>{const b=bassOf(a);st.lvl=st.lvl||0;st.lvl+=(b-st.lvl)*(1-Math.exp(-dt*(b>st.lvl?30:5)));return st.lvl};
+// Pikne: löögi peale sähvatab välk ribalt ribale üle laua (vasakult, paremalt, keskelt, juhuslikust kohast); hi-hat = sädemed.
+def('RP Pikne (püsivaras)',{ar:true,d2:true,f2(s,st,ps,t,dt,a){const F=frameOf(st,ps);st.b=st.b||[];st.d=st.d||[];st.n=st.n||0;st.hc=(st.hc||0)-dt;
+ const bt=beatOf(st,a,dt,0.14);
+ if(bt){st.n++;const m=st.n&3;st.b.push({o:m===0?-0.5:m===1?12.5:m===2?6:Math.floor(Math.random()*NS),age:0,amp:bt===1?1:0.45,h:(st.n*53)&255});if(st.b.length>4)st.b.shift()}
+ const sp=NS/(0.07+(255-s.sx)/255*0.45),dec=3+(255-s.ix)/255*14,life=NS/sp+5/dec;
+ st.b.forEach(b=>b.age+=dt);st.b=st.b.filter(b=>b.age<=life);
+ for(const b of st.b)for(let k=0;k<NS;k++){const ak=b.age-Math.abs(k-b.o)/sp;if(ak<0)continue;let e=Math.exp(-ak*30),wh=e;
+  if(ak>0.06){const g=0.85*Math.exp(-(ak-0.06)*dec);if(g>e)e=g;wh+=0.5*Math.exp(-(ak-0.06)*20)}fput(F,k,e*b.amp,b.h+k*6,wh,0,1)}
+ if(a.fft[13]>0.55&&st.hc<=0){st.hc=0.07;st.d.push({k:Math.floor(Math.random()*NS),v:0.1+Math.random()*0.85,e:1});if(st.d.length>6)st.d.shift()}
+ st.d.forEach(d=>d.e*=Math.exp(-dt*14));st.d=st.d.filter(d=>d.e>=0.05);st.d.forEach(d=>fdot(F,d.k,d.v,0.05,d.e*0.9,0,1));
+ fshow(s,st,ps)}});
+// Jooksja: komeet kihutab ümber laua edasi-tagasi; bass määrab kõrguse, löök teeb pea valgeks ja saadab kaja vastassuunas.
+def('RP Jooksja (püsivaras)',{ar:true,d2:true,f2(s,st,ps,t,dt,a){const F=frameOf(st,ps);if(st.p===undefined){st.p=-1.5;st.dir=1;st.hue=0;st.fl=0;st.ec=[]}
+ const bt=beatOf(st,a,dt,0.14),lvl=bassLvl(st,a,dt),sp=2.5+s.sx/255*22;
+ st.p+=st.dir*sp*dt;if(st.p>NS+0.5){st.p=NS+0.5;st.dir=-1;st.hue+=37}else if(st.p<-1.5){st.p=-1.5;st.dir=1;st.hue+=37}
+ if(bt===1){st.fl=1;st.ec.push({p:st.p,dir:-st.dir,e:0.7});if(st.ec.length>3)st.ec.shift()}st.fl*=Math.exp(-dt*7);
+ const tail=0.5+s.ix/255*3.5,hi=0.22+0.78*Math.min(1,lvl*1.5);
+ for(let k=0;k<NS;k++){const d=(st.p-k)*st.dir;let e;if(d<0){if(d<=-1)continue;e=1+d}else e=Math.exp(-d/tail);if(e<0.02)continue;const ad=Math.abs(d);
+  fput(F,k,e,st.hue+Math.trunc(d*8),st.fl*(ad<0.8?1-ad/0.8:0),0,d<0.8?hi:hi*Math.exp(-(d-0.8)/tail*0.7))}
+ st.ec.forEach(c=>{c.p+=c.dir*sp*1.8*dt;c.e*=Math.exp(-dt*1.2)});st.ec=st.ec.filter(c=>c.p>=-1.5&&c.p<=NS+0.5&&c.e>=0.05);
+ for(const c of st.ec)for(let k=0;k<NS;k++){const d=Math.abs(k-c.p);if(d<1)fdot(F,k,0.9,0.1,(1-d)*c.e,st.hue+128,0)}
+ fshow(s,st,ps)}});
+// Vastamisi: kaks jooksjat stardivad laua otstest (üks all, teine üleval), kohtuvad löögi peal ja plahvatus jookseb mõlemale poole laiali.
+def('RP Vastamisi (püsivaras)',{ar:true,d2:true,f2(s,st,ps,t,dt,a){const F=frameOf(st,ps);if(st.hue===undefined){st.hue=0;st.act=0;st.b=[]}
+ const bt=beatOf(st,a,dt,0.14),burst=()=>{st.act=0;st.b.push({o:st.m,age:0,amp:st.amp,h:st.hue});if(st.b.length>3)st.b.shift()};
+ if(bt&&st.act&&st.tt>0.7*st.T)burst();
+ if(bt&&!st.act){st.act=1;st.tt=0;st.T=st.ivl>0.24?Math.min(st.ivl,1):0.5;st.m=3+Math.floor(Math.random()*7);st.hue=(st.hue+47)&255;st.amp=bt===1?1:0.5}
+ if(st.act){st.tt+=dt;if(st.tt>=st.T*1.15)burst();else{let q=Math.min(1,st.tt/st.T);q*=q;const pa=-1+(st.m+1)*q,pb=NS-(NS-st.m)*q;
+  for(let k=0;k<NS;k++){let d=pa-k,e=d<0?(d>-1?1+d:0):Math.exp(-d/1.2);if(e>0.08)fdot(F,k,0.25,0.27,e*st.amp,st.hue,0);
+   d=k-pb;e=d<0?(d>-1?1+d:0):Math.exp(-d/1.2);if(e>0.08)fdot(F,k,0.75,0.27,e*st.amp,st.hue+128,0)}}}
+ const sp=NS/(0.06+(255-s.sx)/255*0.35),dec=2.5+(255-s.ix)/255*12,life=NS/sp+5/dec;
+ st.b.forEach(b=>b.age+=dt);st.b=st.b.filter(b=>b.age<=life);
+ for(const b of st.b)for(let k=0;k<NS;k++){const ak=b.age-Math.abs(k-b.o)/sp;if(ak>=0)fput(F,k,Math.exp(-ak*dec)*b.amp,b.h+k*4,Math.exp(-ak*12),0,1)}
+ fshow(s,st,ps)}});
+// Kogunemine: iga löök süütab järgmise riba ja see jääb põlema; kui kõik 13 põlevad, tuleb 4 valget sähvatust ja ribad kustuvad kiire jooksuna.
+const koguOrd=(pat,i)=>{switch(pat&3){case 0:return i;case 1:return 12-i;case 2:return i&1?12-(i>>1):i>>1;default:return i&1?6+((i+1)>>1):6-(i>>1)}};
+def('RP Kogunemine (püsivaras)',{ar:true,d2:true,f2(s,st,ps,t,dt,a){const F=frameOf(st,ps);if(st.cnt===undefined){st.cnt=0;st.pat=0;st.hue=0;st.ph=0;st.tt=0;st.fl=new Float32Array(NS)}
+ const bt=beatOf(st,a,dt,0.14),lvl=bassLvl(st,a,dt),fd=Math.exp(-dt*6);for(let k=0;k<NS;k++)st.fl[k]*=fd;
+ if(st.ph===0){if(bt){let n=1+Math.floor(s.sx/100);while(n-->0&&st.cnt<NS){st.fl[koguOrd(st.pat,st.cnt)]=bt===1?1:0.6;st.cnt++}if(st.cnt>=NS){st.ph=1;st.tt=0}}}
+ else{st.tt+=dt;if(st.ph===1&&st.tt>0.36){st.ph=2;st.tt=0}else if(st.ph===2&&st.tt>NS*0.028){st.ph=0;st.cnt=0;st.pat=(st.pat+1)&255;st.hue=(st.hue+61)&255}}
+ const hold=0.18+s.ix/255*0.5;
+ if(st.ph===1){const on=(st.tt*11)%1<0.45;for(let k=0;k<NS;k++)fput(F,k,on?1:0.12,st.hue+k*5,on?1:0,0,1)}
+ else{let lit=st.cnt;if(st.ph===2)lit=Math.max(0,NS-Math.floor(st.tt/0.028));
+  for(let i=0;i<lit;i++){const k=koguOrd(st.pat,i);fput(F,k,hold*(0.75+0.5*lvl)+st.fl[k]*(1-hold),st.hue+i*5,st.fl[k],0,1)}}
+ fshow(s,st,ps)}});
 let OUT=null;const put2=(i,c,m)=>{OUT[i*3]=c[0]*m;OUT[i*3+1]=c[1]*m;OUT[i*3+2]=c[2]*m};const add2=(i,c,m)=>{OUT[i*3]=Math.min(1,OUT[i*3]+c[0]*m);OUT[i*3+1]=Math.min(1,OUT[i*3+1]+c[1]*m);OUT[i*3+2]=Math.min(1,OUT[i*3+2]+c[2]*m)};
 let segs=[];let uid=1;
 function mkSeg(o){return Object.assign({id:uid++,n:'Segment',full:false,strips:['F02'],zone:'k',fx:'Freqpixels',pal:'Party',col:'#ff2a7a',sx:160,ix:200,bri:255,rev:false,st:{}},o)}
@@ -222,6 +291,10 @@ const EX={
  'Radar ja ristlained':()=>[mkSeg({n:'Radar',full:true,fx:'Radar (ainult siin)',pal:'Icefire',sx:140,ix:150,bri:210}),mkSeg({n:'Ristlained',full:true,fx:'Ristlained (ainult siin)',pal:'Party',sx:160,ix:120})],
  'Topeltlained':()=>[mkSeg({n:'Kogu laud',full:true,fx:'Topeltlained (ainult siin)',pal:'Party',sx:150,ix:160})],
  'Kastlained':()=>[mkSeg({n:'Kogu laud',full:true,fx:'Kastlained (ainult siin)',pal:'Retro Clown',sx:150,ix:120})],
+ 'Pikne':()=>[mkSeg({n:'Pikne',full:true,fx:'RP Pikne (püsivaras)',pal:'Pink Candy',sx:170,ix:110})],
+ 'Jooksja':()=>[mkSeg({n:'Jooksja',full:true,fx:'RP Jooksja (püsivaras)',pal:'Party',sx:140,ix:90})],
+ 'Vastamisi':()=>[mkSeg({n:'Vastamisi',full:true,fx:'RP Vastamisi (püsivaras)',pal:'Retro Clown',sx:170,ix:120})],
+ 'Kogunemine':()=>[mkSeg({n:'Kogunemine',full:true,fx:'RP Kogunemine (püsivaras)',pal:'Rainbow',sx:60,ix:90})],
  'Löögijooks':()=>[mkSeg({n:'Löögijooks',full:true,fx:'Löögijooks (heliga)',pal:'Rainbow',sx:120,ix:120})],
  'Strobo-värvid':()=>[mkSeg({n:'Strobo',full:true,fx:'Strobo-värvid (heliga)',pal:'Party',sx:150,ix:128})],
  'Bassisambad':()=>[mkSeg({n:'Sambad',full:true,fx:'Bassisambad (heliga)',pal:'Rainbow',sx:120,ix:150})],
@@ -266,7 +339,7 @@ $('segs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)
  renderSegs();save()});
 $('add').onclick=()=>{segs.push(mkSeg({n:'Segment '+(segs.length+1)}));renderSegs();save()};
 $('clr').onclick=()=>{segs=[];renderSegs();save()};
-const EXG=[['Ruumilised, heliga',['Löögijooks','Strobo-värvid','Bassisambad','Löögijooks + lööklained','Lööklained','Lööklained + tähetolm','Topeltlained','Kastlained','Spiraal ja südamelöök','Radar ja ristlained']],['Ruumilised, ilma helita',['Mandala','Hüpnoosiringid 145','Vedel fraktaal','Moiree','Ussid','Ussid üle mandala','Tempojooks 145','Virmalised']],['WLEDi efektidega (saab kohe WLEDi viia)',['Psy diagonaalid','Psy sädemed','Kauged lõigud','GEQ kogu laud','Meteor sulandus','Bass ja sädemed']]];
+const EXG=[['Mööda lauda (riba kaupa, heliga; püsivaras RP v8)',['Pikne','Jooksja','Vastamisi','Kogunemine']],['Ruumilised, heliga',['Löögijooks','Strobo-värvid','Bassisambad','Löögijooks + lööklained','Lööklained','Lööklained + tähetolm','Topeltlained','Kastlained','Spiraal ja südamelöök','Radar ja ristlained']],['Ruumilised, ilma helita',['Mandala','Hüpnoosiringid 145','Vedel fraktaal','Moiree','Ussid','Ussid üle mandala','Tempojooks 145','Virmalised']],['WLEDi efektidega (saab kohe WLEDi viia)',['Psy diagonaalid','Psy sädemed','Kauged lõigud','GEQ kogu laud','Meteor sulandus','Bass ja sädemed']]];
 $('ex').innerHTML=EXG.map(([h,ks])=>`<div class="tag" style="width:100%;margin-top:6px">${esc(h)}</div>`+ks.filter(k=>EX[k]).map(k=>`<button class="chip" data-ex="${esc(k)}">${esc(k)}</button>`).join('')).join('');
 $('ex').onclick=e=>{const b=e.target.closest('button');if(!b)return;segs=EX[b.dataset.ex]();renderSegs();save()};
 const A={vol:0,mid:0,fft:new Float32Array(16),peak:false,major:0,bl:0};
