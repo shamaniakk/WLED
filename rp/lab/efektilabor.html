@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Random Pulse efektilabor</title>
+<meta name="claude:search" content="Brauseris töötav valgusefektide labor DJ-laua LED-ribade jaoks. Laua joonisel saab simuleeritud muusika või oma heliloo saatel proovida WLEDi ja laua oma efekte, panna kokku segmente ja kopeerida valmis seadistuse. Kastis saab JavaScriptis kirjutada oma efekti ja seda kohe laual vaadata. Tume töökoja stiilis leht, nagu LED-efektide simulaator.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -54,13 +55,13 @@ input[type=color]{width:44px;height:40px;border:1px solid var(--line);border-rad
 </style>
 </head>
 <body>
-<div class="top"><h1>Random Pulse efektilabor</h1><p>Proovi efektid siin läbi, siis vii valmis seadistus WLEDi.</p></div>
+<div class="top"><h1>Random Pulse efektilabor</h1><p>Kõik 16 riba, kalibreeritud 14.12.2026. Proovi efektid läbi, vii seadistus WLEDi või loo oma efekt.</p></div>
 <div class="wrap">
  <div class="stage">
   <div class="fig" id="fig"><canvas id="gl"></canvas><canvas id="cr"></canvas></div>
   <div class="bar">
    <button id="v0" class="on">Esikülg + äär</button><button id="v1">Kõik küljed</button>
-   <button id="cn">Kõik ribad</button>
+   <button id="cn" hidden>Kõik ribad</button>
   </div>
   <div class="card" style="margin-top:12px">
    <h2>Muusika</h2>
@@ -79,11 +80,20 @@ input[type=color]{width:44px;height:40px;border:1px solid var(--line);border-rad
   <div class="card"><h2>Valmis näited</h2><div class="chips" id="ex" style="margin-top:0"></div></div>
   <div id="segs"></div>
   <div class="row" style="margin-bottom:12px"><button id="add">Lisa segment</button><button id="clr">Tühjenda</button></div>
+  <div class="card" id="mycard">
+   <h2>Loo oma efekt</h2>
+   <p class="note" style="margin-top:0">Kirjuta efekt siia või alusta mallist. Efekti nägemiseks vali segmendis efektiks "Oma efekt" (või vajuta näidete all "Oma efekt"). Kui tulemus meeldib, vajuta "Saada Claude'ile" ja kleebi tekst vestlusesse: teen sellest püsivara efekti.</p>
+   <div class="row" style="margin-bottom:8px"><select id="tpl" aria-label="Mall"></select><button id="tplb">Võta mall</button><button id="run">Käivita</button></div>
+   <textarea id="code" spellcheck="false" style="min-height:260px" aria-label="Efekti kood"></textarea>
+   <p class="warn" id="cerr"></p>
+   <div class="row"><input type="text" id="cname" placeholder="Efekti nimi" aria-label="Efekti nimi" style="flex:1"><button id="csend">Saada Claude'ile</button><span class="tag" id="csm"></span></div>
+   <details class="note" style="margin-top:10px"><summary>Mida koodis kasutada saab</summary><pre id="chelp" style="white-space:pre-wrap;font:12px/1.45 ui-monospace,monospace;color:#e8ddd0"></pre></details>
+  </div>
   <div class="card">
    <h2>Vii WLEDi</h2>
-   <div class="row" style="margin-bottom:8px"><select id="emode" aria-label="Kaardistus"><option value="test">Praegune ühendus: F02, F04, F13, äär</option><option value="full">Kõik ribad: uus kaardistus</option></select></div>
-   <div class="row"><button id="mk">Tee WLEDi seadistus</button><button id="lm">Tee ledmap</button><button id="cp">Kopeeri</button><span class="tag" id="cpm"></span></div>
-   <p class="note">"Kõik ribad" eeldab uut ledmapi (26 × 73), mille panen WLEDi, kui kõik ribad on ühendatud. Kopeeri tekst ja saada see mulle vestlusesse või kleebi WLEDis: Presets → lisa uus → võta linnuke "Use current state" ära → kleebi API command väljale.</p>
+   <div class="row" style="margin-bottom:8px;display:none"><select id="emode" aria-label="Kaardistus"><option value="full" selected>Kõik ribad (kalibreeritud)</option></select></div>
+   <div class="row"><button id="mk">Tee WLEDi seadistus</button><button id="cp">Kopeeri</button><span class="tag" id="cpm"></span></div>
+   <p class="note">Teeb kontrolleri praeguse kaardistuse (26 × 73) järgi segmendid. Kopeeri tekst ja kleebi WLEDis: Presets → lisa uus → võta linnuke "Use current state" ära → kleebi API command väljale. Või saada see mulle vestlusesse. Ledmapi teeb kontrolleri kalibreerimise leht (kalibreeri.htm), mitte see labor.</p>
    <div id="xw"></div>
    <textarea id="out" readonly placeholder="Vajuta nuppu Tee WLEDi seadistus"></textarea>
   </div>
@@ -106,15 +116,18 @@ const PALS={
 };
 for(const k in PALS){const p=PALS[k];if(!p.st)continue;const lut=new Float32Array(768);for(let i=0;i<256;i++){let a=p.st[0],b=p.st[p.st.length-1];for(let j=0;j<p.st.length-1;j++)if(i>=p.st[j][0]&&i<=p.st[j+1][0]){a=p.st[j];b=p.st[j+1];break}const f=b[0]===a[0]?0:(i-a[0])/(b[0]-a[0]);for(let c=0;c<3;c++)lut[i*3+c]=(a[c+1]+(b[c+1]-a[c+1])*f)/255}p.lut=lut}
 function pal(seg,idx){const p=PALS[seg.pal]||PALS.Party;if(!p.lut)return seg.rgb;const i=((Math.floor(idx)%256)+256)%256;return[p.lut[i*3],p.lut[i*3+1],p.lut[i*3+2]]}
-const FRONT=[["F01",55,30,700],["F02",93,40,598,88],["F03",141,30,820],["F04",179,40,860,130],["F05",227,40,660],["F06",275,30,780,118],["F07",313,30,700],["F08",351,40,820,124],["F09",399,30,860,130],["F10",437,40,780],["F11",485,40,598,88],["F12",533,30,660],["F13",571,40,820,122],["F14",619,40,700]];
+const FRONT=[["F01",55,30,700],["F02",93,40,598,88],["F03",141,30,820],["F04",179,40,860,130],["F05",227,40,660],["F06",275,30,780,118],["F07",313,30,700],["F08",351,40,820,126],["F09",399,30,860,130],["F10",437,40,780],["F11",485,40,598,88],["F12",533,30,660],["F13",571,40,820,122],["F14",619,40,700]];
 const SIDE=[["S01",61,30,780],["S02",99,40,660,98,"02"],["S03",147,30,820],["S04",185,40,700,104,"04"],["S05",233,30,598],["S06",271,40,780,118,"06"],["S07",319,30,700]];
-const CONN=new Set(["F02","F04","F13","TF","TL","TR"]);
+// Kalibreeritud pikslite arvud (14.12.2026) - samad mis kontrolleri /rp_strips.json failis.
+const NPX={L02:100,L04:106,L06:120,R02:98,R04:106,R06:116,TF:94,TL:47,TR:60,F02:88,F04:130,F06:118,F08:126,F09:130,F11:88,F13:122};
+const CONN=new Set(Object.keys(NPX));
 const PX=[],LINES={};
 function addLine(name,pts){LINES[name]=pts.map(p=>{p.s=name;PX.push(p);return PX.length-1})}
-FRONT.forEach(f=>{if(!f[4])return;const lx=f[1]+(f[2]===40?30.5:24),pts=[];for(let i=0;i<f[4];i++)pts.push({X:lx,Z:40+i*6.25+3,fx:f[1],fw:f[2],k:'F'});addLine(f[0],pts)});
-SIDE.forEach(s=>{if(!s[4])return;const ly=s[1]+(s[2]===40?30.5:24);['L','R'].forEach(sd=>{const pts=[];for(let i=0;i<s[4];i++)pts.push({X:sd==='L'?-ly:714+ly,Z:40+i*6.25+3,y:ly,sy0:s[1],sw:s[2],k:sd});addLine(sd+s[5],pts)})});
-{const a=[];for(let i=0;i<94;i++)a.push({X:657-i*600/93,Z:990,k:'TF',x:657-i*600/93});addLine('TF',a);
- const b=[],c=[];for(let i=0;i<48;i++){const y=55+i*300/47;b.push({X:-y,Z:1000,y,k:'TL'});c.push({X:714+y,Z:1000,y,k:'TR'})}addLine('TL',b);addLine('TR',c)}
+FRONT.forEach(f=>{if(!f[4])return;const lx=f[1]+(f[2]===40?30.5:24),pts=[];for(let i=0;i<NPX[f[0]];i++)pts.push({X:lx,Z:40+i*6.25+3,fx:f[1],fw:f[2],k:'F'});addLine(f[0],pts)});
+SIDE.forEach(s=>{if(!s[4])return;const ly=s[1]+(s[2]===40?30.5:24);['L','R'].forEach(sd=>{const pts=[];for(let i=0;i<NPX[sd+s[5]];i++)pts.push({X:sd==='L'?-ly:714+ly,Z:40+i*6.25+3,y:ly,sy0:s[1],sw:s[2],k:sd});addLine(sd+s[5],pts)})});
+// TF algab paremast otsast (X = 650 mm), TL ja TR algavad eesmisest nurgast ja lähevad taha.
+{const a=[];for(let i=0;i<NPX.TF;i++){const x=650-(i+0.5)*6.25;a.push({X:x,Z:990,k:'TF',x})}addLine('TF',a);
+ const b=[],c=[];for(let i=0;i<NPX.TL;i++){const y=45+(i+0.5)*6.25;b.push({X:-y,Z:1000,y,k:'TL'})}for(let i=0;i<NPX.TR;i++){const y=45+(i+0.5)*6.25;c.push({X:714+y,Z:1000,y,k:'TR'})}addLine('TL',b);addLine('TR',c)}
 const N=PX.length,R=new Float32Array(N),G=new Float32Array(N),B=new Float32Array(N);
 const STRIPS=['TF','TL','TR','F02','F04','F06','F08','F09','F11','F13','L02','L04','L06','R02','R04','R06'];
 const ZONES={k:'Kogu',a:'Alumine',m:'Keskmine',u:'Ülemine'};
@@ -151,10 +164,10 @@ def('Waverly',{wled:165,ar:true,d2:true,f2(s,st,ps,t,dt,a){ps.forEach(p=>{const 
 def('Lööklained (ainult siin)',{ar:true,d2:true,f2(s,st,ps,t,dt,a){st.w=st.w||[];if(a.peak)st.w.push({r:0,h:Math.random()*255});st.w.forEach(w=>w.r+=dt*(0.4+s.sx/300));st.w=st.w.filter(w=>w.r<1.6);ps.forEach(p=>{let m=0,c=null;st.w.forEach(w=>{const d=Math.hypot(p.u-0.5,(p.v-0.45)*0.8)-w.r,e=Math.exp(-(d*d)/0.002)*(1-w.r/1.6);if(e>m){m=e;c=pal(s,w.h+p.v*60)}});if(c)put2(p.i,c,Math.min(1,m*1.3))})}});
 def('Nooled (ainult siin)',{ar:true,d2:true,f2(s,st,ps,t,dt,a){st.w=st.w||[];if(a.peak)st.w.push({z:-0.2,h:Math.random()*255});st.w.forEach(w=>w.z+=dt*(0.3+s.sx/400+a.mid*0.4));st.w=st.w.filter(w=>w.z<1.4);ps.forEach(p=>{const cz=p.v-Math.abs(p.u-0.5)*0.8;st.w.forEach(w=>{const d=cz-w.z,e=Math.exp(-(d*d)/0.0015);if(e>0.02)add2(p.i,pal(s,w.h+Math.abs(p.u-0.5)*200),e)})})}});
 const smooth=x=>x<=0?0:x>=1?1:x*x*(3-2*x);
-def('Topeltlained (ainult siin)',{ar:true,d2:true,f2(s,st,ps,t,dt,a){st.w=st.w||[];st.k=st.k||0;if(a.peak){st.k++;st.w.push({cx:[0.15,0.85,0.5][st.k%3],cy:0.3+Math.random()*0.35,r:0,h:(st.k*61)%256})}
+def('RP Topeltlained (püsivaras)',{wled:142,ar:true,d2:true,f2(s,st,ps,t,dt,a){st.w=st.w||[];st.k=st.k||0;if(a.peak){st.k++;st.w.push({cx:[0.15,0.85,0.5][st.k%3],cy:0.3+Math.random()*0.35,r:0,h:(st.k*61)%256})}
  st.w.forEach(w=>w.r+=dt*(0.5+s.sx/250));st.w=st.w.filter(w=>w.r<2.2);const wd=0.03+s.ix/255*0.07;
  ps.forEach(p=>st.w.forEach(w=>{const d=Math.hypot((p.u-w.cx)*p.asp,p.v-w.cy)-w.r,e=Math.exp(-(d*d)/(wd*wd))*(1-w.r/2.2);if(e>0.02)add2(p.i,pal(s,w.h+p.v*50),e)}))}});
-def('Kastlained (ainult siin)',{ar:true,d2:true,f2(s,st,ps,t,dt,a){st.w=st.w||[];st.c=(st.c||0)-dt;if(a.peak)st.w.push({r:0,h:Math.random()*255,m:1,wd:0.05});
+def('RP Kastlained (püsivaras)',{wled:169,ar:true,d2:true,f2(s,st,ps,t,dt,a){st.w=st.w||[];st.c=(st.c||0)-dt;if(a.peak)st.w.push({r:0,h:Math.random()*255,m:1,wd:0.05});
  if(a.fft[14]>0.55&&st.c<=0){st.w.push({r:0,h:200,m:0.45,wd:0.015});st.c=0.12}st.w.forEach(w=>w.r+=dt*(0.45+s.sx/300));st.w=st.w.filter(w=>w.r<1.6);
  ps.forEach(p=>{const dx=Math.abs(p.u-0.5)*p.asp,dz=Math.abs(p.v-0.5)*(1+s.ix/255);const q=Math.max(dx,dz);st.w.forEach(w=>{const d=q-w.r,e=Math.exp(-(d*d)/(w.wd*w.wd))*w.m*(1-w.r/1.6);if(e>0.02)add2(p.i,pal(s,w.h+q*120),e)})})}});
 def('Spiraal (ainult siin)',{ar:true,d2:true,f2(s,st,ps,t,dt,a){st.rot=(st.rot||0)+dt*(0.6+s.sx/90+a.mid*3);st.f=a.peak?1:Math.max(0,(st.f||0)-dt*3);const arms=2+Math.round(s.ix/64);
@@ -185,13 +198,13 @@ def('Vedel fraktaal (ilma helita)',{d2:true,f2(s,st,ps,t,dt){const T=TT(st,dt,0.
 def('Moiree (ilma helita)',{d2:true,f2(s,st,ps,t,dt){const T=TT(st,dt,0.15+s.sx/200),f=18+s.ix/6,a=T*0.21,b=-T*0.17+0.8;
  ps.forEach(p=>{const X=(p.u-0.5)*p.asp,Z=p.v-0.5,g1=Math.sin((X*Math.cos(a)+Z*Math.sin(a))*f),g2=Math.sin((X*Math.cos(b)+Z*Math.sin(b))*f*1.07),m=g1*g2;
   const e=smooth(m*1.6);if(e>0.01)put2(p.i,pal(s,T*25+Math.atan2(Z,X)*40+m*60),e)})}});
-def('Ussid (ilma helita)',{d2:true,f2(s,st,ps,t,dt){const T=TT(st,dt,0.35+s.sx/170),k=3+Math.floor(s.ix/64),L=26;st.h=st.h||[];
+def('RP Ussid (püsivaras)',{wled:170,d2:true,f2(s,st,ps,t,dt){const T=TT(st,dt,0.35+s.sx/170),k=3+Math.floor(s.ix/64),L=26;st.h=st.h||[];
  for(let i=0;i<k;i++){const ph=i*2.1;const x=0.5+0.46*Math.sin(T*(0.9+i*0.23)+ph),z=0.5+0.42*Math.sin(T*(1.3+i*0.17)+ph*1.7);st.h[i]=st.h[i]||[];st.h[i].unshift([x,z]);if(st.h[i].length>L)st.h[i].pop()}
  ps.forEach(p=>{let br=0,c=0;for(let i=0;i<k;i++){const H=st.h[i];for(let j=0;j<H.length;j+=2){const dx=(p.u-H[j][0])*p.asp,dz=p.v-H[j][1],d=dx*dx+dz*dz;if(d<0.006){const e=Math.exp(-d/0.0012)*(1-j/L);if(e>br){br=e;c=i*70+j*3+T*10}}}}if(br>0.02)put2(p.i,pal(s,c),Math.min(1,br*1.3))})}});
 def('Tempojooks (ilma helita)',{d2:true,f2(s,st,ps,t,dt){const bpm=90+s.sx*0.3;st.b=(st.b||0)+dt*bpm/60;const bi=Math.floor(st.b),bp=frac(st.b),SEQ=[0,5,2,7,4,1,6,3],sec=SEQ[bi%8],nS=8,col=Math.floor(bi/4)*64,strobe=(bi%16===15);
  ps.forEach(p=>{const si=Math.min(nS-1,Math.floor(p.u*nS));let e=0;if(si===sec)e=Math.exp(-bp*2.5)*(p.v<bp*1.5?1:0.25);const prev=SEQ[(bi+7)%8];if(si===prev)e=Math.max(e,0.35*Math.exp(-(bp+1)*2.5));
   if(strobe&&frac(st.b*4)<0.35)e=Math.max(e,0.9);if(e>0.02)put2(p.i,strobe?[1,1,1]:pal(s,col+si*18+(s.ix/2)),e)})}});
-def('Virmalised (ilma helita)',{d2:true,f2(s,st,ps,t,dt){const T=TT(st,dt,0.2+s.sx/180),w=0.06+s.ix/255*0.18;
+def('RP Virmalised (püsivaras)',{wled:171,d2:true,f2(s,st,ps,t,dt){const T=TT(st,dt,0.2+s.sx/180),w=0.06+s.ix/255*0.18;
  ps.forEach(p=>{const X=(p.u-0.5)*p.asp,c=0.58+0.22*Math.sin(X*1.6+T*0.5)+0.09*Math.sin(X*4.3-T*0.9),d=p.v-c,ray=0.5+0.5*Math.sin(X*11+T*2.3+Math.sin(X*3-T));
   const e=Math.exp(-(d*d)/(w*w))*(0.35+0.65*ray)+(d<0&&d>-0.35?Math.exp(d*6)*0.25*ray:0);if(e>0.02)put2(p.i,pal(s,p.v*170+X*30+T*10),Math.min(1,e))})}});
 const stripsOf=(st,ps)=>{if(!st.list){const m={};ps.forEach(p=>{(m[p.s]=m[p.s]||[]).push(p.u)});st.list=Object.keys(m);st.cx={};st.list.forEach(k=>st.cx[k]=m[k].reduce((x,y)=>x+y,0)/m[k].length);st.f={}}return st.list};
@@ -230,7 +243,7 @@ const beatOf=(st,a,dt,gap)=>{st.sb=(st.sb===undefined?9:st.sb)+dt;st.sr=(st.sr==
 const bassOf=a=>(a.fft[0]+a.fft[1]+a.fft[2]+a.fft[3])/4;
 const bassLvl=(st,a,dt)=>{const b=bassOf(a);st.lvl=st.lvl||0;st.lvl+=(b-st.lvl)*(1-Math.exp(-dt*(b>st.lvl?30:5)));return st.lvl};
 // Pikne: löögi peale sähvatab välk ribalt ribale üle laua (vasakult, paremalt, keskelt, juhuslikust kohast); hi-hat = sädemed.
-def('RP Pikne (püsivaras)',{ar:true,d2:true,f2(s,st,ps,t,dt,a){const F=frameOf(st,ps);st.b=st.b||[];st.d=st.d||[];st.n=st.n||0;st.hc=(st.hc||0)-dt;
+def('RP Pikne (püsivaras)',{wled:221,ar:true,d2:true,f2(s,st,ps,t,dt,a){const F=frameOf(st,ps);st.b=st.b||[];st.d=st.d||[];st.n=st.n||0;st.hc=(st.hc||0)-dt;
  const bt=beatOf(st,a,dt,0.14);
  if(bt){st.n++;const m=st.n&3;st.b.push({o:m===0?-0.5:m===1?12.5:m===2?6:Math.floor(Math.random()*NS),age:0,amp:bt===1?1:0.45,h:(st.n*53)&255});if(st.b.length>4)st.b.shift()}
  const sp=NS/(0.07+(255-s.sx)/255*0.45),dec=3+(255-s.ix)/255*14,life=NS/sp+5/dec;
@@ -241,7 +254,7 @@ def('RP Pikne (püsivaras)',{ar:true,d2:true,f2(s,st,ps,t,dt,a){const F=frameOf(
  st.d.forEach(d=>d.e*=Math.exp(-dt*14));st.d=st.d.filter(d=>d.e>=0.05);st.d.forEach(d=>fdot(F,d.k,d.v,0.05,d.e*0.9,0,1));
  fshow(s,st,ps)}});
 // Jooksja: komeet kihutab ümber laua edasi-tagasi; bass määrab kõrguse, löök teeb pea valgeks ja saadab kaja vastassuunas.
-def('RP Jooksja (püsivaras)',{ar:true,d2:true,f2(s,st,ps,t,dt,a){const F=frameOf(st,ps);if(st.p===undefined){st.p=-1.5;st.dir=1;st.hue=0;st.fl=0;st.ec=[]}
+def('RP Jooksja (püsivaras)',{wled:222,ar:true,d2:true,f2(s,st,ps,t,dt,a){const F=frameOf(st,ps);if(st.p===undefined){st.p=-1.5;st.dir=1;st.hue=0;st.fl=0;st.ec=[]}
  const bt=beatOf(st,a,dt,0.14),lvl=bassLvl(st,a,dt),sp=2.5+s.sx/255*22;
  st.p+=st.dir*sp*dt;if(st.p>NS+0.5){st.p=NS+0.5;st.dir=-1;st.hue+=37}else if(st.p<-1.5){st.p=-1.5;st.dir=1;st.hue+=37}
  if(bt===1){st.fl=1;st.ec.push({p:st.p,dir:-st.dir,e:0.7});if(st.ec.length>3)st.ec.shift()}st.fl*=Math.exp(-dt*7);
@@ -252,7 +265,7 @@ def('RP Jooksja (püsivaras)',{ar:true,d2:true,f2(s,st,ps,t,dt,a){const F=frameO
  for(const c of st.ec)for(let k=0;k<NS;k++){const d=Math.abs(k-c.p);if(d<1)fdot(F,k,0.9,0.1,(1-d)*c.e,st.hue+128,0)}
  fshow(s,st,ps)}});
 // Vastamisi: kaks jooksjat stardivad laua otstest (üks all, teine üleval), kohtuvad löögi peal ja plahvatus jookseb mõlemale poole laiali.
-def('RP Vastamisi (püsivaras)',{ar:true,d2:true,f2(s,st,ps,t,dt,a){const F=frameOf(st,ps);if(st.hue===undefined){st.hue=0;st.act=0;st.b=[]}
+def('RP Vastamisi (püsivaras)',{wled:223,ar:true,d2:true,f2(s,st,ps,t,dt,a){const F=frameOf(st,ps);if(st.hue===undefined){st.hue=0;st.act=0;st.b=[]}
  const bt=beatOf(st,a,dt,0.14),burst=()=>{st.act=0;st.b.push({o:st.m,age:0,amp:st.amp,h:st.hue});if(st.b.length>3)st.b.shift()};
  if(bt&&st.act&&st.tt>0.7*st.T)burst();
  if(bt&&!st.act){st.act=1;st.tt=0;st.T=st.ivl>0.24?Math.min(st.ivl,1):0.5;st.m=3+Math.floor(Math.random()*7);st.hue=(st.hue+47)&255;st.amp=bt===1?1:0.5}
@@ -265,7 +278,7 @@ def('RP Vastamisi (püsivaras)',{ar:true,d2:true,f2(s,st,ps,t,dt,a){const F=fram
  fshow(s,st,ps)}});
 // Kogunemine: iga löök süütab järgmise riba ja see jääb põlema; kui kõik 13 põlevad, tuleb 4 valget sähvatust ja ribad kustuvad kiire jooksuna.
 const koguOrd=(pat,i)=>{switch(pat&3){case 0:return i;case 1:return 12-i;case 2:return i&1?12-(i>>1):i>>1;default:return i&1?6+((i+1)>>1):6-(i>>1)}};
-def('RP Kogunemine (püsivaras)',{ar:true,d2:true,f2(s,st,ps,t,dt,a){const F=frameOf(st,ps);if(st.cnt===undefined){st.cnt=0;st.pat=0;st.hue=0;st.ph=0;st.tt=0;st.fl=new Float32Array(NS)}
+def('RP Kogunemine (püsivaras)',{wled:224,ar:true,d2:true,f2(s,st,ps,t,dt,a){const F=frameOf(st,ps);if(st.cnt===undefined){st.cnt=0;st.pat=0;st.hue=0;st.ph=0;st.tt=0;st.fl=new Float32Array(NS)}
  const bt=beatOf(st,a,dt,0.14),lvl=bassLvl(st,a,dt),fd=Math.exp(-dt*6);for(let k=0;k<NS;k++)st.fl[k]*=fd;
  if(st.ph===0){if(bt){let n=1+Math.floor(s.sx/100);while(n-->0&&st.cnt<NS){st.fl[koguOrd(st.pat,st.cnt)]=bt===1?1:0.6;st.cnt++}if(st.cnt>=NS){st.ph=1;st.tt=0}}}
  else{st.tt+=dt;if(st.ph===1&&st.tt>0.36){st.ph=2;st.tt=0}else if(st.ph===2&&st.tt>NS*0.028){st.ph=0;st.cnt=0;st.pat=(st.pat+1)&255;st.hue=(st.hue+61)&255}}
@@ -274,9 +287,59 @@ def('RP Kogunemine (püsivaras)',{ar:true,d2:true,f2(s,st,ps,t,dt,a){const F=fra
  else{let lit=st.cnt;if(st.ph===2)lit=Math.max(0,NS-Math.floor(st.tt/0.028));
   for(let i=0;i<lit;i++){const k=koguOrd(st.pat,i);fput(F,k,hold*(0.75+0.5*lvl)+st.fl[k]*(1-hold),st.hue+i*5,st.fl[k],0,1)}}
  fshow(s,st,ps)}});
+// ---- Laua omad efektid, mis on püsivaras (rp_effects.cpp): RP Hoovused ja RP Jutid. Loogika on sama, mõõdud millimeetrites.
+// Hoovused: tuhm põhikiht järgib basse, löögi peale liigub üle laua aeglane "tõus" (suund vaheldub).
+def('RP Hoovused (püsivaras)',{wled:220,ar:true,d2:true,f2(s,st,ps,t,dt,a){if(st.w===undefined){st.w=[];st.k=0;st.bass=0;st.ls=-9;st.T=0}
+ st.T+=dt;const T=st.T,bn=(a.fft[0]+a.fft[1]+a.fft[2]+a.fft[3])/4;st.bass+=(bn-st.bass)*(1-Math.exp(-dt/0.7));
+ if(a.peak&&T-st.ls>(800+s.ix*12)/1000){st.ls=T;st.k++;const dir=st.k&1?1:-1;if(st.w.length>=6)st.w.shift();
+  st.w.push({dir,pos:dir>0?-0.08:1.08,amp:0.55+0.45*Math.min(1,st.bass*1.6),hgt:0.25+0.75*Math.min(1,st.bass*1.8),h:(a.major*200+st.k*23)%256})}
+ const sp=0.05+s.sx/255*0.17;st.w.forEach(w=>{w.pos+=w.dir*sp*dt;w.amp*=Math.exp(-dt/9)});st.w=st.w.filter(w=>w.pos>-0.3&&w.pos<1.3&&w.amp>0.03);
+ const base=0.05+0.22*Math.min(1,st.bass*1.5),tP=T*0.035*6.2832,cS=T*2.5;
+ ps.forEach(p=>{const u=p.u,v=p.v,rip=0.55+0.45*Math.sin(8.168*u+2*Math.sin(v*2.4+T*0.13)-tP),c=pal(s,u*70+v*35+cS),e0=base*rip;let r=c[0]*e0,g=c[1]*e0,b=c[2]*e0;
+  for(const w of st.w){const dv=v-w.hgt,vf=(dv<=0?1:Math.exp(-(dv*dv)/0.006))*w.amp;if(vf<0.02)continue;const d=(u-w.pos)*w.dir;if(d>0.15||d<-0.75)continue;
+   let e=d>-0.15?Math.exp(-(d*d)/0.0045):0;if(d<0)e=Math.max(e,0.45*Math.exp(d*5));e*=vf;if(e>0.02){const cc=pal(s,w.h+v*40);r+=cc[0]*e;g+=cc[1]*e;b+=cc[2]*e}}
+  put2(p.i,[Math.min(1,r),Math.min(1,g),Math.min(1,b)],1)})}});
+// Jutid: korraga mõni valgusjutt. Lühike jutt jookseb ribal üles või alla; pikk jutt ronib ühest ribast üles, läheb mööda ülemist äärt
+// kõrvale ja jookseb teisest alla; kolmas liik jookseb ainult mööda äärt. Kõik on juhuslik. Kiirus, Hulk (mitu korraga), c1 = saba pikkus.
+def('RP Jutid (püsivaras)',{wled:225,d2:true,f2(s,st,ps,t,dt,a){
+ if(!st.g){const V={},Tp=[];ps.forEach(p=>{if(p.top)Tp.push(p);else(V[p.s]=V[p.s]||[]).push(p)});
+  st.g={L:ORD.filter(k=>V[k]).map(k=>({k,ps:V[k],x:V[k].reduce((m,p)=>m+p.X,0)/V[k].length})),Tp};st.j=[];st.next=0.2}
+ const G=st.g,nl=G.L.length;if(!nl)return;
+ const RW=12.5,base=(6+s.sx/255*34)*RW,want=1+Math.floor(s.ix/42),UP=1000-43,c1=s.c1===undefined?128:s.c1;
+ st.next-=dt;
+ if(st.j.length<want&&st.next<=0){
+  const n={h:Math.random()*256,spd:base*(0.6+0.9*Math.random()),tail:(3+(2+c1/255*18)*(0.5+Math.random()))*RW,dir:Math.random()<0.5?1:-1,s:0,a:Math.random()*nl|0};
+  const other=(lo,hi)=>{let b=n.a+(Math.random()<0.5?1:-1)*(lo+(Math.random()*(hi-lo+1)|0));if(b<0||b>=nl)b=n.a-(b-n.a);b=Math.max(0,Math.min(nl-1,b));if(b===n.a)b=n.a<nl-1?n.a+1:n.a-1;return b};
+  const r=Math.random();
+  if(r<0.45||!G.Tp.length){n.type=0;n.len=(12+(Math.random()*32|0))*RW;const room=Math.max(0,537-n.len);n.z0=n.dir>0?43+room*Math.random():43+n.len+room*Math.random()}
+  else if(r<0.8){n.type=1;n.b=other(1,5);n.len=2*UP+Math.abs(G.L[n.b].x-G.L[n.a].x)}
+  else{n.type=2;n.b=other(2,8);n.len=Math.abs(G.L[n.b].x-G.L[n.a].x)}
+  st.j.push(n);st.next=(150+Math.random()*255*(4+(255-s.ix)/20))/1000}
+ for(const j of st.j)j.s+=j.spd*dt;
+ st.j=st.j.filter(j=>j.s-j.tail<=j.len);
+ const at=(j,q)=>{const A=G.L[j.a];if(j.type===0)return{k:j.a,z:j.z0+j.dir*q};const B=G.L[j.b];
+  if(j.type===2)return{top:1,x:A.x+(B.x-A.x)*(q/j.len)};const hl=Math.abs(B.x-A.x);
+  if(q<UP)return{k:j.a,z:43+q};q-=UP;if(q<hl)return{top:1,x:A.x+(B.x-A.x)*(q/Math.max(1,hl))};q-=hl;return{k:j.b,z:1000-q}};
+ for(const j of st.j)for(let k=0;k<=j.tail;k+=6){const q=j.s-k;if(q<0||q>j.len)continue;let e=1-k/j.tail;e*=e;
+  if(j.type===0){const ed=Math.min(q,j.len-q);if(ed<37)e*=ed/37}
+  const pos=at(j,(j.type===0||j.dir>0)?q:j.len-q),c=pal(s,j.h+q/RW*0.6);
+  if(pos.top){for(const p of G.Tp){const d=Math.abs(p.X-pos.x);if(d<22)add2(p.i,c,e*(1-d/22)*0.27)}}
+  else for(const p of G.L[pos.k].ps){const d=Math.abs(p.Z-pos.z);if(d<6.25)add2(p.i,c,e*(1-d/6.25))}}}});
+// Oma efekt: jooksutab "Loo oma efekt" kasti koodi.
+const USER={fn:null,err:'',code:''};
+def('Oma efekt',{ar:true,d2:true,f2(s,st,ps,t,dt,a){if(!USER.fn)return;
+ if(st.fnv!==USER.fn){st.fnv=USER.fn;for(const k in st)if(k!=='fnv'&&k!=='buf')delete st[k];st.mem={};
+  const r={};ps.forEach(p=>{(r[p.s]=r[p.s]||[]).push(p)});for(const k in r)r[k].sort(TOPS.includes(k)?(x,y)=>x.X-y.X:(x,y)=>x.Z-y.Z);st.rb=r}
+ const au={vol:a.vol,mid:a.mid,peak:a.peak,fft:a.fft,bass:(a.fft[0]+a.fft[1]+a.fft[2]+a.fft[3])/4,high:(a.fft[12]+a.fft[13]+a.fft[14]+a.fft[15])/4};
+ const ix=p=>typeof p==='number'?p:p.i,cl=c=>Array.isArray(c)?c:[1,1,1];
+ const set=(p,c,m)=>put2(ix(p),cl(c),m===undefined?1:Math.max(0,Math.min(1,m))),add=(p,c,m)=>add2(ix(p),cl(c),m===undefined?1:Math.max(0,Math.min(1,m)));
+ try{USER.fn(ps,st.mem,t,dt,au,{sx:s.sx,ix:s.ix,c1:s.c1===undefined?128:s.c1},set,add,i=>pal(s,i),st.rb)}
+ catch(e){USER.err=String(e&&e.message||e);USER.fn=null;const el=document.getElementById('cerr');if(el)el.textContent='Viga: '+USER.err}}});
+const TOPS=['TF','TL','TR'];
+
 let OUT=null;const put2=(i,c,m)=>{OUT[i*3]=c[0]*m;OUT[i*3+1]=c[1]*m;OUT[i*3+2]=c[2]*m};const add2=(i,c,m)=>{OUT[i*3]=Math.min(1,OUT[i*3]+c[0]*m);OUT[i*3+1]=Math.min(1,OUT[i*3+1]+c[1]*m);OUT[i*3+2]=Math.min(1,OUT[i*3+2]+c[2]*m)};
 let segs=[];let uid=1;
-function mkSeg(o){return Object.assign({id:uid++,n:'Segment',full:false,strips:['F02'],zone:'k',fx:'Freqpixels',pal:'Party',col:'#ff2a7a',sx:160,ix:200,bri:255,rev:false,st:{}},o)}
+function mkSeg(o){return Object.assign({id:uid++,n:'Segment',full:false,strips:['F02'],zone:'k',fx:'Freqpixels',pal:'Party',col:'#ff2a7a',sx:160,ix:200,c1:128,bri:255,rev:false,st:{}},o)}
 function zoneIdx(name,z){const L=LINES[name];if(!L)return[];const n=L.length;if(z==='k')return L.slice();const a=Math.floor(n/3),b=Math.floor(2*n/3);return z==='a'?L.slice(0,a):z==='m'?L.slice(a,b):L.slice(b)}
 function hexrgb(h){const v=parseInt(h.slice(1),16);return[(v>>16&255)/255,(v>>8&255)/255,(v&255)/255]}
 const EX={
@@ -289,8 +352,11 @@ const EX={
  'Lööklained + tähetolm':()=>[mkSeg({n:'Lained',full:true,fx:'Lööklained (ainult siin)',pal:'Party',sx:150,ix:200}),mkSeg({n:'Tähetolm',full:true,fx:'Tähetolm (ainult siin)',pal:'Pink Candy',sx:160,ix:180})],
  'Spiraal ja südamelöök':()=>[mkSeg({n:'Spiraal',full:true,fx:'Spiraal (ainult siin)',pal:'Tiamat',sx:110,ix:128,bri:200}),mkSeg({n:'Süda',full:true,fx:'Südamelöök (ainult siin)',pal:'Retro Clown',sx:120,ix:120})],
  'Radar ja ristlained':()=>[mkSeg({n:'Radar',full:true,fx:'Radar (ainult siin)',pal:'Icefire',sx:140,ix:150,bri:210}),mkSeg({n:'Ristlained',full:true,fx:'Ristlained (ainult siin)',pal:'Party',sx:160,ix:120})],
- 'Topeltlained':()=>[mkSeg({n:'Kogu laud',full:true,fx:'Topeltlained (ainult siin)',pal:'Party',sx:150,ix:160})],
- 'Kastlained':()=>[mkSeg({n:'Kogu laud',full:true,fx:'Kastlained (ainult siin)',pal:'Retro Clown',sx:150,ix:120})],
+ 'Topeltlained':()=>[mkSeg({n:'Kogu laud',full:true,fx:'RP Topeltlained (püsivaras)',pal:'Party',sx:150,ix:160})],
+ 'Kastlained':()=>[mkSeg({n:'Kogu laud',full:true,fx:'RP Kastlained (püsivaras)',pal:'Retro Clown',sx:150,ix:120})],
+ 'Hoovused':()=>[mkSeg({n:'Hoovused',full:true,fx:'RP Hoovused (püsivaras)',pal:'Icefire',sx:90,ix:160})],
+ 'Jutid':()=>[mkSeg({n:'Jutid',full:true,fx:'RP Jutid (püsivaras)',pal:'Rainbow',sx:100,ix:110,c1:128})],
+ 'Oma efekt':()=>[mkSeg({n:'Oma efekt',full:true,fx:'Oma efekt',pal:'Party',sx:128,ix:128})],
  'Pikne':()=>[mkSeg({n:'Pikne',full:true,fx:'RP Pikne (püsivaras)',pal:'Pink Candy',sx:170,ix:110})],
  'Jooksja':()=>[mkSeg({n:'Jooksja',full:true,fx:'RP Jooksja (püsivaras)',pal:'Party',sx:140,ix:90})],
  'Vastamisi':()=>[mkSeg({n:'Vastamisi',full:true,fx:'RP Vastamisi (püsivaras)',pal:'Retro Clown',sx:170,ix:120})],
@@ -303,17 +369,17 @@ const EX={
  'Hüpnoosiringid 145':()=>[mkSeg({n:'Ringid',full:true,fx:'Hüpnoosiringid (ilma helita)',pal:'Party',sx:183,ix:120})],
  'Vedel fraktaal':()=>[mkSeg({n:'Fraktaal',full:true,fx:'Vedel fraktaal (ilma helita)',pal:'Retro Clown',sx:100,ix:90})],
  'Moiree':()=>[mkSeg({n:'Moiree',full:true,fx:'Moiree (ilma helita)',pal:'Pink Candy',sx:120,ix:120})],
- 'Ussid':()=>[mkSeg({n:'Ussid',full:true,fx:'Ussid (ilma helita)',pal:'Party',sx:150,ix:200})],
- 'Ussid üle mandala':()=>[mkSeg({n:'Mandala',full:true,fx:'Mandala (ilma helita)',pal:'Tiamat',sx:80,ix:170,bri:110}),mkSeg({n:'Ussid',full:true,fx:'Ussid (ilma helita)',pal:'Retro Clown',sx:150,ix:160})],
+ 'Ussid':()=>[mkSeg({n:'Ussid',full:true,fx:'RP Ussid (püsivaras)',pal:'Party',sx:150,ix:200})],
+ 'Ussid üle mandala':()=>[mkSeg({n:'Mandala',full:true,fx:'Mandala (ilma helita)',pal:'Tiamat',sx:80,ix:170,bri:110}),mkSeg({n:'Ussid',full:true,fx:'RP Ussid (püsivaras)',pal:'Retro Clown',sx:150,ix:160})],
  'Tempojooks 145':()=>[mkSeg({n:'Tempojooks',full:true,fx:'Tempojooks (ilma helita)',pal:'Party',sx:183,ix:100})],
- 'Virmalised':()=>[mkSeg({n:'Virmalised',full:true,fx:'Virmalised (ilma helita)',pal:'Tiamat',sx:110,ix:120})],
+ 'Virmalised':()=>[mkSeg({n:'Virmalised',full:true,fx:'RP Virmalised (püsivaras)',pal:'Tiamat',sx:110,ix:120})],
  'Psy diagonaalid':()=>{const F=['F02','F04','F06','F08','F09','F11','F13'],Z=['a','m','u'],L=[{fx:'Pixelwave',pal:'Party',sx:[175,165,185],ix:225,n:'Löök'},{fx:'Puddlepeak',pal:'Retro Clown',sx:[60,80,70],ix:210,n:'Välgud'},{fx:'Freqpixels',pal:'Pink Candy',sx:[190,170,200],ix:240,n:'Sädemed'}],out=[];
   L.forEach((l,li)=>Z.forEach((z,zi)=>{const st=F.filter((f,fi)=>(fi+zi)%3===li);if(st.length)out.push(mkSeg({n:l.n+' '+ZONES[z].toLowerCase(),strips:st,zone:z,fx:l.fx,pal:l.pal,sx:l.sx[zi],ix:l.ix,rev:l.fx==='Pixelwave'&&z==='u'}))}));
   return [mkSeg({n:'Ülemised küljed',strips:['TL','TR'],fx:'Gravcenter',pal:'Tiamat',sx:120,ix:180}),mkSeg({n:'Esiäär',strips:['TF'],fx:'Freqwave',pal:'Rainbow',sx:170,ix:200})].concat(out,
    [mkSeg({n:'Küljed esimesed',strips:['L02','R02'],fx:'Blurz',pal:'Icefire',sx:150,ix:120}),mkSeg({n:'Küljed keskmised',strips:['L04','R04'],fx:'Gravcenter',pal:'Toxy Reaf',sx:110,ix:170}),mkSeg({n:'Küljed tagumised',strips:['L06','R06'],fx:'Meteor',pal:'Party',sx:90,ix:150})])}
 };
 function save(){try{localStorage.setItem('rp-lab',JSON.stringify(segs.map(s=>Object.assign({},s,{st:undefined}))))}catch(e){}}
-function load(){try{const v=JSON.parse(localStorage.getItem('rp-lab')||'null');if(Array.isArray(v)&&v.length){segs=v.map(o=>mkSeg(Object.assign({},o,{st:{}})));return true}}catch(e){}return false}
+function load(){try{const v=JSON.parse(localStorage.getItem('rp-lab')||'null');if(Array.isArray(v)&&v.length){const MIG={'Topeltlained (ainult siin)':'RP Topeltlained (püsivaras)','Kastlained (ainult siin)':'RP Kastlained (püsivaras)','Ussid (ilma helita)':'RP Ussid (püsivaras)','Virmalised (ilma helita)':'RP Virmalised (püsivaras)'};segs=v.map(o=>mkSeg(Object.assign({},o,{fx:MIG[o.fx]||o.fx,st:{}})));return true}}catch(e){}return false}
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function opts(list,cur){return list.map(k=>`<option${k===cur?' selected':''} value="${esc(k)}">${esc(k)}</option>`).join('')}
 function renderSegs(){$('segs').innerHTML=segs.map((s,j)=>`<div class="card" data-id="${s.id}">
@@ -327,10 +393,11 @@ function renderSegs(){$('segs').innerHTML=segs.map((s,j)=>`<div class="card" dat
   <label class="s">Kiirus <b>${s.sx}</b><input type="range" min="0" max="255" step="1" data-k="sx" value="${s.sx}"></label>
   <label class="s">Intensiivsus <b>${s.ix}</b><input type="range" min="0" max="255" step="1" data-k="ix" value="${s.ix}"></label>
   <label class="s">Heledus <b>${s.bri}</b><input type="range" min="0" max="255" step="1" data-k="bri" value="${s.bri}"></label>
+  <label class="s">Lisa (c1) <b>${s.c1}</b><input type="range" min="0" max="255" step="1" data-k="c1" value="${s.c1}"></label>
   <div class="tag" style="align-self:center">${FX[s.fx]&&FX[s.fx].wled===null?'Ainult simulatsioonis':(FX[s.fx]&&FX[s.fx].ar?'Reageerib helile':'Helist sõltumatu')}${FX[s.fx]&&FX[s.fx].d2?' · 2D':''}</div>
  </div></div>`).join('')||'<div class="card tag">Segmente pole. Vali näide või lisa segment.</div>'}
 $('segs').addEventListener('input',e=>{const c=e.target.closest('.card');if(!c)return;const s=segs.find(x=>x.id==c.dataset.id),k=e.target.dataset.k;if(!s||!k)return;
- if(k==='rev')s.rev=e.target.checked;else if(['sx','ix','bri'].includes(k)){s[k]=+e.target.value;e.target.previousElementSibling.textContent=s[k]}else s[k]=e.target.value;
+ if(k==='rev')s.rev=e.target.checked;else if(['sx','ix','bri','c1'].includes(k)){s[k]=+e.target.value;e.target.previousElementSibling.textContent=s[k]}else s[k]=e.target.value;
  if(k==='fx'||k==='zone'){s.st={};renderSegs()}save()});
 $('segs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const c=b.closest('.card'),s=segs.find(x=>x.id==c.dataset.id);if(!s)return;
  if(b.dataset.act==='del')segs=segs.filter(x=>x!==s);
@@ -339,7 +406,7 @@ $('segs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)
  renderSegs();save()});
 $('add').onclick=()=>{segs.push(mkSeg({n:'Segment '+(segs.length+1)}));renderSegs();save()};
 $('clr').onclick=()=>{segs=[];renderSegs();save()};
-const EXG=[['Mööda lauda (riba kaupa, heliga; püsivaras RP v8)',['Pikne','Jooksja','Vastamisi','Kogunemine']],['Ruumilised, heliga',['Löögijooks','Strobo-värvid','Bassisambad','Löögijooks + lööklained','Lööklained','Lööklained + tähetolm','Topeltlained','Kastlained','Spiraal ja südamelöök','Radar ja ristlained']],['Ruumilised, ilma helita',['Mandala','Hüpnoosiringid 145','Vedel fraktaal','Moiree','Ussid','Ussid üle mandala','Tempojooks 145','Virmalised']],['WLEDi efektidega (saab kohe WLEDi viia)',['Psy diagonaalid','Psy sädemed','Kauged lõigud','GEQ kogu laud','Meteor sulandus','Bass ja sädemed']]];
+const EXG=[['Laua omad efektid (püsivaras, saab WLEDi viia)',['Jutid','Hoovused','Topeltlained','Kastlained','Ussid','Virmalised']],['Mööda lauda (riba kaupa, heliga, püsivaras)',['Pikne','Jooksja','Vastamisi','Kogunemine']],['Ruumilised, heliga (ainult siin)',['Löögijooks','Strobo-värvid','Bassisambad','Löögijooks + lööklained','Lööklained','Lööklained + tähetolm','Spiraal ja südamelöök','Radar ja ristlained']],['Ruumilised, ilma helita (ainult siin)',['Mandala','Hüpnoosiringid 145','Vedel fraktaal','Moiree','Ussid üle mandala','Tempojooks 145']],['WLEDi efektidega',['Psy diagonaalid','Psy sädemed','Kauged lõigud','GEQ kogu laud','Meteor sulandus','Bass ja sädemed']],['Oma efekt',['Oma efekt']]];
 $('ex').innerHTML=EXG.map(([h,ks])=>`<div class="tag" style="width:100%;margin-top:6px">${esc(h)}</div>`+ks.filter(k=>EX[k]).map(k=>`<button class="chip" data-ex="${esc(k)}">${esc(k)}</button>`).join('')).join('');
 $('ex').onclick=e=>{const b=e.target.closest('button');if(!b)return;segs=EX[b.dataset.ex]();renderSegs();save()};
 const A={vol:0,mid:0,fft:new Float32Array(16),peak:false,major:0,bl:0};
@@ -375,7 +442,7 @@ function runSegs(t,dt){R.fill(0);G.fill(0);B.fill(0);
  for(const s of segs){const fx=FX[s.fx];if(!fx)continue;s.rgb=hexrgb(s.col);const bri=s.bri/255;
   if(fx.d2){let idx=[];if(s.full)idx=PX.map((p,i)=>i);else s.strips.forEach(k=>{idx=idx.concat(zoneIdx(k,s.zone))});if(!idx.length)continue;
    let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;idx.forEach(i=>{const p=PX[i];x0=Math.min(x0,p.X);x1=Math.max(x1,p.X);z0=Math.min(z0,p.Z);z1=Math.max(z1,p.Z)});
-   const asp=(x1-x0)/Math.max(1,z1-z0),ps=idx.map((i,j)=>({i:j,asp,s:PX[i].s,u:(PX[i].X-x0)/Math.max(1,x1-x0),v:(PX[i].Z-z0)/Math.max(1,z1-z0)}));if(s.rev)ps.forEach(p=>p.u=1-p.u);
+   const asp=(x1-x0)/Math.max(1,z1-z0),ps=idx.map((i,j)=>({i:j,asp,s:PX[i].s,u:(PX[i].X-x0)/Math.max(1,x1-x0),v:(PX[i].Z-z0)/Math.max(1,z1-z0),X:PX[i].X,Z:PX[i].Z,top:PX[i].k==='TF'||PX[i].k==='TL'||PX[i].k==='TR'}));if(s.rev)ps.forEach(p=>p.u=1-p.u);
    if(!s.st.buf||s.st.buf.length!==idx.length*3)s.st.buf=new Float32Array(idx.length*3);OUT=s.st.buf;OUT.fill(0);fx.f2(s,s.st,ps,t,dt,A);
    idx.forEach((i,j)=>{R[i]=Math.max(R[i],OUT[j*3]*bri);G[i]=Math.max(G[i],OUT[j*3+1]*bri);B[i]=Math.max(B[i],OUT[j*3+2]*bri)})}
   else{const parts=[];if(s.full)STRIPS.forEach(k=>parts.push([k,LINES[k]]));else s.strips.forEach(k=>parts.push([k+s.zone,zoneIdx(k,s.zone)]));
@@ -404,13 +471,13 @@ function loop(){const now=performance.now()/1000,dt=Math.min(0.05,now-last);last
  requestAnimationFrame(loop)}
 const BASE={L06:0,L04:2,L02:4,F02:6,F04:8,F06:10,F08:12,F09:14,F11:16,F13:18,R02:20,R04:22,R06:24};
 const CNT={};STRIPS.forEach(k=>CNT[k]=LINES[k].length);
-const MAPS={test:{w:16,h:77,full:[0,16,0,77],top:[0,16,0,12],rect:{F02:[1,3,33,77],F04:[3,5,12,77],F13:[13,15,16,77]},sepTop:false},
- full:{w:26,h:73,full:[0,26,0,73],rect:{TL:[0,6,0,8],TF:[6,20,0,7],TR:[20,26,0,8]},sepTop:true}};
+// Ülemine äär: TF veerud 6-19 on esiribade kohal (read 0-7), TL ja TR read 0-9.
+const MAPS={full:{w:26,h:73,full:[0,26,0,73],rect:{TL:[0,6,0,10],TF:[6,20,0,8],TR:[20,26,0,10]},sepTop:true}};
 Object.keys(BASE).forEach(k=>{MAPS.full.rect[k]=[BASE[k],BASE[k]+2,73-Math.ceil(CNT[k]/2),73]});
 $('mk').onclick=()=>{const M=MAPS[$('emode').value],T=['TF','TL','TR'];const out=[{id:0,n:"Taust",start:M.full[0],stop:M.full[1],startY:M.full[2],stopY:M.full[3],on:true,bri:255,fx:0,col:[[0,0,0],[0,0,0],[0,0,0]]}],warn=[];let id=1;const usedTop=new Set();
  const push=o=>{if(id>31){warn.push('WLEDis saab olla kuni 32 segmenti, osa jäi välja.');return}out.push(Object.assign({id:id++},o))};
- segs.forEach(s=>{const fx=FX[s.fx];if(fx.wled===null){warn.push(`"${s.n}": efekt ${s.fx} on ainult simulatsioonis, jäi välja.`);return}
-  const p=PALS[s.pal],rgb=hexrgb(s.col).map(v=>Math.round(v*255)),base={on:true,bri:s.bri,fx:fx.wled,pal:p.w,sx:s.sx,ix:s.ix,col:[rgb,[0,0,0],[0,0,0]]};
+ segs.forEach(s=>{const fx=FX[s.fx];if(fx.wled===null){warn.push(s.fx==='Oma efekt'?`"${s.n}": oma efekt on alles laboris. Vajuta "Saada Claude'ile", siis teen sellest püsivara efekti.`:`"${s.n}": efekt ${s.fx} on ainult simulatsioonis, jäi välja.`);return}
+  const p=PALS[s.pal],rgb=hexrgb(s.col).map(v=>Math.round(v*255)),base={on:true,bri:s.bri,fx:fx.wled,pal:p.w,sx:s.sx,ix:s.ix,c1:s.c1,col:[rgb,[0,0,0],[0,0,0]]};
   if(s.full){push(Object.assign({n:s.n.slice(0,30),start:M.full[0],stop:M.full[1],startY:M.full[2],stopY:M.full[3],m12:0},base));return}
   s.strips.forEach(k=>{let r,top=T.includes(k);
    if(top&&!M.sepTop){if(usedTop.has(s.id))return;if(usedTop.has('band')){usedTop.add(s.id);warn.push(`"${s.n}": ülemine äär on juba teise segmendi käes, jäi välja.`);return}usedTop.add('band');usedTop.add(s.id);r=M.top.slice();if(s.strips.filter(x=>T.includes(x)).length<3)warn.push(`"${s.n}": praeguses ühenduses on ülemine äär üks jada, nii et ${k} ei saa eraldi olla. Kasutasin kogu äärt.`)}
@@ -420,14 +487,98 @@ $('mk').onclick=()=>{const M=MAPS[$('emode').value],T=['TF','TL','TR'];const out
    push(Object.assign({n:(s.n+' '+(top&&!M.sepTop?'äär':k)).slice(0,30),start:r[0],stop:r[1],startY:r[2],stopY:r[3],m12:0,tp:top,rY:top?false:!s.rev,rev:top?s.rev:false},base))})});
  for(let i=id;i<32;i++)out.push({id:i,stop:0});
  $('out').value=JSON.stringify({on:true,bri:255,transition:7,seg:out});$('xw').innerHTML=[...new Set(warn)].map(w=>`<p class="warn">${esc(w)}</p>`).join('');$('cpm').textContent=''};
-$('lm').onclick=()=>{const W=26,H=73,map=new Array(W*H).fill(-1);let ph=0;
- ['F02','F04','F06','F08','F09','F11','F13','L02','L04','L06','R02','R04','R06'].forEach(k=>{const b=BASE[k];for(let i=0;i<CNT[k];i++)map[(72-Math.floor(i/2))*W+b+(i%2)]=ph+i;ph+=CNT[k]});
- for(let i=0;i<CNT.TF;i++){const col=19-Math.floor(i/7),row=i%7;map[row*W+col]=ph+i}ph+=CNT.TF;
- for(let i=0;i<CNT.TL;i++)map[(i%8)*W+5-Math.floor(i/8)]=ph+i;ph+=CNT.TL;
- for(let i=0;i<CNT.TR;i++)map[(i%8)*W+20+Math.floor(i/8)]=ph+i;ph+=CNT.TR;
- $('out').value=JSON.stringify({n:"Random Pulse kõik ribad",width:W,height:H,map});$('xw').innerHTML=`<p class="warn">Ledmap kõigile ribadele: ${ph} pikslit, väljund 1 (GPIO16) F02 → F13 = 800, väljund 2 (GPIO2) L02 → TR = ${ph-800}. Pikslite arvud on arvutatud ribade pikkustest, TF, TL ja TR veel testimata.</p>`};
 $('cp').onclick=async()=>{if(!$('out').value)$('mk').onclick();try{await navigator.clipboard.writeText($('out').value);$('cpm').textContent='Kopeeritud'}catch(e){$('out').select();$('cpm').textContent='Vali tekst ja kopeeri käsitsi'}};
-if(!load())segs=EX['Psy diagonaalid']();renderSegs();layout();requestAnimationFrame(loop);
+// ---- Loo oma efekt
+const TPL={
+ 'Lööklaine kõrgusel':`// Löögi peale tõuseb valgusjoon põrandast üles
+st.w = st.w || [];
+if (a.peak) st.w.push({ z: 0, h: Math.random() * 255 });
+for (const w of st.w) w.z += dt * (0.3 + s.sx / 200);
+st.w = st.w.filter(w => w.z < 1.2);
+for (const p of P) for (const w of st.w) {
+  const d = Math.abs(p.v - w.z);
+  if (d < 0.04) add(p, pal(w.h), 1 - d / 0.04);
+}`,
+ 'Sädemed':`// Juhuslikud sädemed, mis aeglaselt kustuvad
+st.b = st.b || new Float32Array(P.length);
+st.h = st.h || new Float32Array(P.length);
+const uusi = (1 + s.ix / 10) * dt * 10;
+for (let k = 0; k < uusi; k++) {
+  const i = Math.random() * P.length | 0;
+  st.b[i] = 1; st.h[i] = Math.random() * 255;
+}
+for (const p of P) {
+  st.b[p.i] *= Math.exp(-dt * (1 + s.sx / 40));
+  if (st.b[p.i] > 0.02) set(p, pal(st.h[p.i]), st.b[p.i]);
+}`,
+ 'Täpp mööda lauda':`// Täpp liigub mööda lauda edasi-tagasi ja üles-alla
+const x = 0.5 + 0.5 * Math.sin(t * (0.2 + s.sx / 300));
+const y = 0.5 + 0.4 * Math.sin(t * 1.3);
+for (const p of P) {
+  const d = Math.hypot((p.u - x) * 3, p.v - y);
+  if (d < 0.08) add(p, pal(t * 20), 1 - d / 0.08);
+}`,
+ 'Riba löögil':`// Iga löök süütab ühe juhusliku püstise riba, mis tasapisi kustub
+const nimed = Object.keys(ribad).filter(k => !['TF', 'TL', 'TR'].includes(k));
+st.e = st.e || {};
+if (a.peak) {
+  const k = nimed[Math.random() * nimed.length | 0];
+  st.e[k] = { e: 1, h: Math.random() * 255 };
+}
+for (const k in st.e) {
+  const r = st.e[k];
+  r.e *= Math.exp(-dt * (2 + s.sx / 30));
+  for (const p of ribad[k]) set(p, pal(r.h + p.v * 60), r.e);
+}`,
+ 'Tõusev jutt':`// Üks jutt jookseb juhuslikus ribas alt üles, siis järgmine
+const nimed = Object.keys(ribad).filter(k => !['TF', 'TL', 'TR'].includes(k));
+if (!st.k || st.z > 1.3) { st.k = nimed[Math.random() * nimed.length | 0]; st.z = -0.1; st.h = Math.random() * 255; }
+st.z += dt * (0.2 + s.sx / 150);
+const saba = 0.05 + s.c1 / 255 * 0.3;
+for (const p of ribad[st.k]) {
+  const d = st.z - p.v;
+  if (d >= 0 && d < saba) set(p, pal(st.h + d * 200), 1 - d / saba);
+}`,
+ 'Tühi':`// Iga kaader algab mustana. Värvi siin pikslid.
+for (const p of P) {
+  // set(p, pal(p.u * 255), 0.2);
+}`
+};
+const HELP=`Kood jookseb iga kaader (umbes 60 korda sekundis).
+
+P      kõik segmendi pikslid: {i, u, v, X, Z, s, top}
+       u = koht lahtivolditud laual vasakult paremale (0…1)
+       v = kõrgus põrandast ülemise ääreni (0…1)
+       X, Z = sama millimeetrites, s = riba nimi ("F04", "TF" …)
+       top = true, kui piksel on ülemises ääres
+ribad  sama riba kaupa: ribad.F04 = pikslid alt üles, ribad.TF = vasakult paremale
+t, dt  aeg ja kaadri pikkus sekundites
+a      heli: a.bass, a.mid, a.high, a.vol (0…1), a.peak (löök), a.fft[0…15]
+s      liugurid: s.sx (Kiirus), s.ix (Intensiivsus), s.c1 (Lisa), 0…255
+st     mälu, mis jääb kaadrite vahele alles (nt st.x = st.x || 0)
+set(p, värv, heledus)  värvib piksli
+add(p, värv, heledus)  liidab värvi juurde
+pal(nr)  värv segmendis valitud paletist, nr 0…255
+Värv võib olla ka [r, g, b], iga osa 0…1.
+
+Laual on korraga ainult see, mida sel kaadril värvid.`;
+$('chelp').textContent=HELP;
+$('tpl').innerHTML=Object.keys(TPL).map(k=>`<option>${esc(k)}</option>`).join('');
+function compile(){const code=$('code').value;USER.code=code;try{localStorage.setItem('rp-lab-code',code);localStorage.setItem('rp-lab-cname',$('cname').value)}catch(e){}
+ try{USER.fn=new Function('P','st','t','dt','a','s','set','add','pal','ribad',code);USER.err='';$('cerr').textContent=''}
+ catch(e){USER.fn=null;USER.err=String(e.message||e);$('cerr').textContent='Viga: '+USER.err}}
+function ensureUserSeg(){if(!segs.some(x=>x.fx==='Oma efekt')){segs=EX['Oma efekt']();renderSegs();save()}}
+$('tplb').onclick=()=>{$('code').value=TPL[$('tpl').value];if(!$('cname').value)$('cname').value=$('tpl').value;compile();ensureUserSeg()};
+$('run').onclick=()=>{compile();ensureUserSeg()};
+$('code').addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();$('run').onclick()}
+ if(e.key==='Tab'){e.preventDefault();const el=e.target,a0=el.selectionStart;el.setRangeText('  ',a0,el.selectionEnd,'end')}});
+$('csend').onclick=async()=>{compile();const sg=segs.find(x=>x.fx==='Oma efekt'),nm=$('cname').value.trim()||'Oma efekt';
+ const txt=`Random Pulse laborist: palun tee sellest püsivara efekt "${nm}".\n`+(sg?`Seaded laboris: palett ${sg.pal}, Kiirus ${sg.sx}, Intensiivsus ${sg.ix}, Lisa ${sg.c1}, ${sg.full?'kogu laud':'ribad '+sg.strips.join(' ')}.\n`:'')+'\n```js\n'+$('code').value+'\n```\n';
+ try{await navigator.clipboard.writeText(txt);$('csm').textContent='Kopeeritud, kleebi vestlusesse'}catch(e){$('out').value=txt;$('csm').textContent='Tekst on all kastis, kopeeri sealt'}};
+{let c0=null,n0='';try{c0=localStorage.getItem('rp-lab-code');n0=localStorage.getItem('rp-lab-cname')||''}catch(e){}
+ $('code').value=c0||TPL['Lööklaine kõrgusel'];$('cname').value=n0||(c0?'':'Lööklaine kõrgusel');compile()}
+
+if(!load())segs=EX['Jutid']();renderSegs();layout();requestAnimationFrame(loop);
 }
 </script>
 </body>
