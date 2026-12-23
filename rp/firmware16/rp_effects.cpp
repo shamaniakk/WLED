@@ -6,7 +6,7 @@
 #include "wled.h"
 #include "esp_system.h"
 
-#define RP_FW_VER 9
+#define RP_FW_VER 10
 RTC_NOINIT_ATTR static uint32_t rp_magic, rp_infx, rp_mode, rp_up, rp_crashes, rp_c_fx, rp_c_mode, rp_c_up, rp_c_rr;
 static uint32_t rp_boot_rr = 0;
 #define RP_ENTER(n) rp_infx = (n)
@@ -822,6 +822,142 @@ static void mode_rp_jutid_impl(void) {
 static void mode_rp_jutid(void) { RP_ENTER(10); mode_rp_jutid_impl(); RP_LEAVE(); }
 static const char _data_RP_JUTID[] PROGMEM = "RP Jutid@Kiirus,Hulk,Saba;;!;2v;sx=100,ix=110,c1=128,pal=11";
 
+// ---------------------------------------------------------------- RP Režissöör
+// Listens to the music (AudioReactive data, also UDP sound sync from a PC) and follows the song:
+//   GROOVE  kick and bass play          -> groove presets in turn, a change every N beats (on a beat)
+//   BREAK   bass gone for a few seconds -> break preset (calm)
+//   BUILD   in a break the highs and the loudness keep rising -> build preset
+//   DROP    bass comes back after a break -> white flash + drop preset, then back to groove
+// If someone picks a preset that is not in these lists (or changes the effect by hand) the
+// director pauses and waits until one of its own presets is chosen again.
+enum RpDirState : uint8_t { RPD_SILENT = 0, RPD_GROOVE, RPD_BREAK, RPD_BUILD, RPD_DROP };
+static const char* const RPD_NAME[] = { "vaikus", "groove", "break", "build-up", "drop" };
+
+struct RpDirector {
+  // settings
+  bool enabled = false, flash = true;
+  String grooveStr = "31,32,33";
+  int breakPs = 23, buildPs = 36, dropPs = 31;
+  int beatsPerChange = 64, dropBeats = 32;
+  float bassPct = 45.0f, breakSec = 4.0f;
+  // runtime
+  uint8_t groove[8]; uint8_t nGroove = 0, gi = 0;
+  RpDirState st = RPD_SILENT;
+  bool paused = false;
+  uint32_t last = 0, stateSince = 0, lastApply = 0, lastBeat = 0;
+  int lastApplied = -1;
+  uint16_t beats = 0;
+  uint8_t prevPeak = 0;
+  float bF = 0, G = 0, hiF = 0, hiS = 0, volF = 0, volS = 0, hiAtBreak = 0;
+  float lowT = 0, highT = 0, silentT = 0, buildT = 0;
+  float flashAmp = 0;
+
+  void parse() {
+    nGroove = 0; int v = 0; bool any = false;
+    for (size_t i = 0; i <= grooveStr.length(); i++) {
+      const char c = i < grooveStr.length() ? grooveStr[i] : ',';
+      if (c >= '0' && c <= '9') { v = v * 10 + (c - '0'); any = true; }
+      else { if (any && v > 0 && v < 251 && nGroove < 8) groove[nGroove++] = (uint8_t)v; v = 0; any = false; }
+    }
+    if (gi >= nGroove) gi = 0;
+  }
+  bool isOwn(int ps) const {
+    if (ps <= 0) return false;
+    if (ps == breakPs || ps == buildPs || ps == dropPs) return true;
+    for (int i = 0; i < nGroove; i++) if (groove[i] == ps) return true;
+    return false;
+  }
+  void apply(int ps) {
+    if (ps <= 0 || ps > 250) return;
+    applyPreset((byte)ps, CALL_MODE_DIRECT_CHANGE);
+    lastApplied = ps; lastApply = millis();
+  }
+  void go(RpDirState s) { st = s; stateSince = millis(); beats = 0; lowT = 0; highT = 0; buildT = 0; }
+  void grooveNext(bool advance) {
+    if (!nGroove) return;
+    if (advance) gi = (gi + 1) % nGroove;
+    apply(groove[gi]);
+  }
+
+  void tick() {
+    const uint32_t now = millis();
+    if (now - last < 20) return;
+    float dt = (now - last) * 0.001f; if (dt > 0.2f) dt = 0.2f;
+    last = now;
+    if (!enabled) { st = RPD_SILENT; paused = false; flashAmp = 0; return; }
+    um_data_t *ud;
+    if (!UsermodManager::getUMData(&ud, USERMOD_ID_AUDIOREACTIVE)) return;
+    const float vol = *(const float*)ud->u_data[0] / 255.0f;
+    const uint8_t *fft = (const uint8_t*)ud->u_data[2];
+    const uint8_t pk = *(const uint8_t*)ud->u_data[3];
+    const float bass = rpBass(fft);
+    float hi = 0; for (int i = 10; i < 16; i++) hi += fft[i]; hi /= (6.0f * 255.0f);
+
+    bF   = rpFollow(bF, bass, dt, 8.0f, 3.0f);
+    hiF  = rpFollow(hiF, hi, dt, 2.0f, 2.0f);
+    hiS  = rpFollow(hiS, hi, dt, 0.15f, 0.15f);
+    volF = rpFollow(volF, vol, dt, 2.0f, 2.0f);
+    volS = rpFollow(volS, vol, dt, 0.15f, 0.15f);
+    if (flashAmp > 0.0f) flashAmp *= expf(-dt * 5.0f);
+
+    bool beat = false;
+    if (pk && !prevPeak && now - lastBeat > 250) { beat = true; lastBeat = now; }
+    prevPeak = pk;
+
+    // manual override -> pause; picking one of our presets again -> resume
+    if (now > 8000 && now - lastApply > 2000) {
+      const int cur = currentPreset;
+      if (!paused && cur != lastApplied) { if (lastApplied < 0 || isOwn(cur)) lastApplied = cur; else paused = true; }
+      else if (paused && isOwn(cur)) { paused = false; lastApplied = cur; go(RPD_GROOVE); }
+    }
+
+    // silence
+    if (vol < 0.02f && bass < 0.03f) silentT += dt; else silentT = 0;
+    if (silentT > 4.0f) { if (st != RPD_SILENT) go(RPD_SILENT); return; }
+
+    const bool bassOn = bF > G * (bassPct / 100.0f) && bF > 0.04f;
+    if (bassOn) { highT += dt; lowT = 0; } else { lowT += dt; highT = 0; }
+    if (st == RPD_GROOVE || st == RPD_DROP || G < 0.05f) G = (G < 0.05f) ? bF : rpFollow(G, bF, dt, 0.25f, 0.05f);
+    if (beat) beats++;
+    const float inState = (now - stateSince) * 0.001f;
+
+    switch (st) {
+      case RPD_SILENT:
+        if (vol > 0.04f) { go(RPD_GROOVE); if (!paused) grooveNext(false); }
+        break;
+      case RPD_GROOVE:
+        if (lowT > breakSec) { go(RPD_BREAK); hiAtBreak = hiS; if (!paused) apply(breakPs); break; }
+        if (beat && beats >= beatsPerChange && beatsPerChange > 0) { beats = 0; if (!paused) grooveNext(true); }
+        break;
+      case RPD_BREAK:
+        if (highT > 0.25f) {
+          if (inState >= 2.0f) { go(RPD_DROP); if (!paused) { if (flash) flashAmp = 1.0f; apply(dropPs); } }
+          else { go(RPD_GROOVE); if (!paused) grooveNext(false); }
+          break;
+        }
+        if (inState > 4.0f && hiF > hiAtBreak * 1.25f + 0.03f && volF > volS * 1.05f) buildT += dt; else buildT = 0;
+        if (buildT > 1.0f) { st = RPD_BUILD; if (!paused) apply(buildPs); }
+        break;
+      case RPD_BUILD:
+        if (highT > 0.25f) { go(RPD_DROP); if (!paused) { if (flash) flashAmp = 1.0f; apply(dropPs); } break; }
+        if (inState > 60.0f) { go(RPD_GROOVE); if (!paused) grooveNext(false); }
+        break;
+      case RPD_DROP:
+        if (lowT > breakSec) { go(RPD_BREAK); hiAtBreak = hiS; if (!paused) apply(breakPs); break; }
+        if (beats >= dropBeats) { go(RPD_GROOVE); if (!paused) grooveNext(true); }
+        break;
+    }
+  }
+
+  void overlay() {
+    if (!enabled || flashAmp < 0.02f) return;
+    const uint8_t a = (uint8_t)(flashAmp * 255.0f);
+    const unsigned n = strip.getLengthTotal();
+    for (unsigned i = 0; i < n; i++) strip.setPixelColor(i, color_blend(strip.getPixelColor(i), WHITE, a));
+  }
+};
+static RpDirector rpDir;
+
 class RPEffectsUsermod : public Usermod {
     uint32_t lastRec = 0;
   public:
@@ -843,13 +979,17 @@ class RPEffectsUsermod : public Usermod {
       strip.addEffect(255, &mode_rp_vastamisi, _data_RP_VASTAMISI);
       strip.addEffect(255, &mode_rp_kogunemine, _data_RP_KOGUNEMINE);
       strip.addEffect(255, &mode_rp_jutid, _data_RP_JUTID);
+      rpDir.parse();
+      rpDir.lastApplied = -1;
     }
     void loop() override {
+      rpDir.tick();
       if (millis() - lastRec < 500) return;
       lastRec = millis();
       rp_mode = strip.getMainSegment().mode;
       rp_up = millis() / 1000;
     }
+    void handleOverlayDraw() override { rpDir.overlay(); }
     void addToJsonInfo(JsonObject& root) override {
       JsonObject user = root["u"];
       if (user.isNull()) user = root.createNestedObject("u");
@@ -857,6 +997,41 @@ class RPEffectsUsermod : public Usermod {
       char buf[96];
       snprintf(buf, sizeof(buf), "v%d boot%u kr%u fx%u m%u t%us r%u heap%u", RP_FW_VER, (unsigned)rp_boot_rr, (unsigned)rp_crashes, (unsigned)rp_c_fx, (unsigned)rp_c_mode, (unsigned)rp_c_up, (unsigned)rp_c_rr, (unsigned)ESP.getMinFreeHeap());
       a.add(buf);
+      JsonArray d = user.createNestedArray(F("Re\u017eiss\u00f6\u00f6r"));
+      if (!rpDir.enabled) d.add(F("v\u00e4ljas"));
+      else {
+        snprintf(buf, sizeof(buf), "%s%s, preset %d, l\u00f6\u00f6k %u", rpDir.paused ? "paus (k\u00e4sitsi), " : "", RPD_NAME[rpDir.st], rpDir.lastApplied, (unsigned)rpDir.beats);
+        d.add(buf);
+      }
+    }
+    void addToConfig(JsonObject& root) override {
+      JsonObject top = root.createNestedObject(F("RP Rezissoor"));
+      top[F("enabled")] = rpDir.enabled;
+      top[F("groove_presetid")] = rpDir.grooveStr;
+      top[F("break_preset")] = rpDir.breakPs;
+      top[F("build_preset")] = rpDir.buildPs;
+      top[F("drop_preset")] = rpDir.dropPs;
+      top[F("loooke_vahetuseni")] = rpDir.beatsPerChange;
+      top[F("drop_loogid")] = rpDir.dropBeats;
+      top[F("bassi_lavi_pct")] = rpDir.bassPct;
+      top[F("break_sekundit")] = rpDir.breakSec;
+      top[F("drop_valgus")] = rpDir.flash;
+    }
+    bool readFromConfig(JsonObject& root) override {
+      JsonObject top = root[F("RP Rezissoor")];
+      if (top.isNull()) return false;
+      rpDir.enabled = top[F("enabled")] | rpDir.enabled;
+      if (!top[F("groove_presetid")].isNull()) rpDir.grooveStr = top[F("groove_presetid")].as<String>();
+      rpDir.breakPs = top[F("break_preset")] | rpDir.breakPs;
+      rpDir.buildPs = top[F("build_preset")] | rpDir.buildPs;
+      rpDir.dropPs = top[F("drop_preset")] | rpDir.dropPs;
+      rpDir.beatsPerChange = top[F("loooke_vahetuseni")] | rpDir.beatsPerChange;
+      rpDir.dropBeats = top[F("drop_loogid")] | rpDir.dropBeats;
+      rpDir.bassPct = top[F("bassi_lavi_pct")] | rpDir.bassPct;
+      rpDir.breakSec = top[F("break_sekundit")] | rpDir.breakSec;
+      rpDir.flash = top[F("drop_valgus")] | rpDir.flash;
+      rpDir.parse();
+      return true;
     }
     uint16_t getId() override { return USERMOD_ID_UNSPECIFIED; }
 };
