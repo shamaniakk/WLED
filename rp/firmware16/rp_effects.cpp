@@ -880,6 +880,7 @@ struct RpDirector {
   }
 
   void tick() {
+    using namespace rpfx;
     const uint32_t now = millis();
     if (now - last < 20) return;
     float dt = (now - last) * 0.001f; if (dt > 0.2f) dt = 0.2f;
