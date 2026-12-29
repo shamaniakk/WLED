@@ -6,7 +6,7 @@
 #include "wled.h"
 #include "esp_system.h"
 
-#define RP_FW_VER 10
+#define RP_FW_VER 11
 RTC_NOINIT_ATTR static uint32_t rp_magic, rp_infx, rp_mode, rp_up, rp_crashes, rp_c_fx, rp_c_mode, rp_c_up, rp_c_rr;
 static uint32_t rp_boot_rr = 0;
 #define RP_ENTER(n) rp_infx = (n)
@@ -96,6 +96,24 @@ static bool peakEdge(WaveState *s, um_data_t *ud) {
 
 } // namespace rpfx
 
+// ---------------------------------------------------------------- Muutlikkus (slider c3)
+// Every RP effect has a "Muutlikkus" slider. At 0 the sliders work as set. Above 0 the effect lets
+// its own sliders (speed, intensity, c1) drift slowly around the set values, each on its own smooth
+// path that never repeats (sum of sines with unrelated periods of roughly 10 ... 60 s).
+static uint8_t rpVar(uint8_t base, uint8_t k) {
+  const uint8_t c3 = SEGMENT.custom3;
+  if (!c3) return base;
+  const float t = strip.now * 0.001f, ph = k * 1.7f + SEGMENT.start * 0.31f + SEGMENT.startY * 0.17f;
+  const float n = 0.55f * sinf(t * 0.105f * (1.0f + 0.13f * k) + ph)
+                + 0.30f * sinf(t * 0.291f * (1.0f + 0.07f * k) + ph * 2.1f)
+                + 0.15f * sinf(t * 0.617f + ph * 3.3f);
+  const int v = (int)base + (int)(n * (c3 / 31.0f) * 120.0f);
+  return (uint8_t)(v < 0 ? 0 : (v > 255 ? 255 : v));
+}
+#define RP_SX rpVar(SEGMENT.speed, 0)
+#define RP_IX rpVar(SEGMENT.intensity, 1)
+#define RP_C1 rpVar(SEGMENT.custom1, 2)
+
 // ---------------------------------------------------------------- RP Topeltlained
 static void mode_rp_topelt_impl(void) {
   using namespace rpfx;
@@ -112,7 +130,7 @@ static void mode_rp_topelt_impl(void) {
     Wave n; n.cx = CX[s->k % 3]; n.cy = 0.3f + hw_random8() / 255.0f * 0.35f; n.r = 0; n.m = 1; n.wd = 0; n.h = (uint8_t)((s->k * 61) & 255); n.on = 1;
     spawn(s, n);
   }
-  const float sp = 0.5f + SEGMENT.speed / 250.0f, wd = 0.03f + SEGMENT.intensity / 255.0f * 0.07f, wd2 = wd * wd;
+  const float sp = 0.5f + RP_SX / 250.0f, wd = 0.03f + RP_IX / 255.0f * 0.07f, wd2 = wd * wd;
   for (int i = 0; i < RP_WAVES; i++) if (s->w[i].on) { s->w[i].r += dt * sp; if (s->w[i].r >= 2.2f) s->w[i].on = 0; }
   SEGMENT.fill(BLACK);
   const int cols = SEGMENT.virtualWidth(), rows = SEGMENT.virtualHeight();
@@ -134,7 +152,7 @@ static void mode_rp_topelt_impl(void) {
   return;
 }
 static void mode_rp_topelt(void) { RP_ENTER(1); mode_rp_topelt_impl(); RP_LEAVE(); }
-static const char _data_RP_TOPELT[] PROGMEM = "RP Topeltlained@Kiirus,Laius;;!;2v;sx=150,ix=160,pal=6";
+static const char _data_RP_TOPELT[] PROGMEM = "RP Topeltlained@Kiirus,Laius,,,Muutlikkus;;!;2v;sx=150,ix=160,pal=6,c3=0";
 
 // ---------------------------------------------------------------- RP Kastlained
 static void mode_rp_kast_impl(void) {
@@ -149,7 +167,7 @@ static void mode_rp_kast_impl(void) {
   uint8_t *fft = (uint8_t*)ud->u_data[2];
   if (peakEdge(s, ud)) { Wave n; n.cx = 0.5f; n.cy = 0.5f; n.r = 0; n.m = 1.0f; n.wd = 0.05f; n.h = hw_random8(); n.on = 1; spawn(s, n); }
   if (fft[14] > 140 && strip.now - s->lastHat > 120) { s->lastHat = strip.now; Wave n; n.cx = 0.5f; n.cy = 0.5f; n.r = 0; n.m = 0.45f; n.wd = 0.015f; n.h = 200; n.on = 1; spawn(s, n); }
-  const float sp = 0.45f + SEGMENT.speed / 300.0f, zk = 1.0f + SEGMENT.intensity / 255.0f;
+  const float sp = 0.45f + RP_SX / 300.0f, zk = 1.0f + RP_IX / 255.0f;
   for (int i = 0; i < RP_WAVES; i++) if (s->w[i].on) { s->w[i].r += dt * sp; if (s->w[i].r >= 1.6f) s->w[i].on = 0; }
   SEGMENT.fill(BLACK);
   const int cols = SEGMENT.virtualWidth(), rows = SEGMENT.virtualHeight();
@@ -172,7 +190,7 @@ static void mode_rp_kast_impl(void) {
   return;
 }
 static void mode_rp_kast(void) { RP_ENTER(2); mode_rp_kast_impl(); RP_LEAVE(); }
-static const char _data_RP_KAST[] PROGMEM = "RP Kastlained@Kiirus,Korgus;;!;2v;sx=150,ix=120,pal=56";
+static const char _data_RP_KAST[] PROGMEM = "RP Kastlained@Kiirus,Korgus,,,Muutlikkus;;!;2v;sx=150,ix=120,pal=56,c3=0";
 
 // ---------------------------------------------------------------- RP Ussid
 struct RPSnake { float t; };
@@ -184,10 +202,10 @@ static void mode_rp_ussid_impl(void) {
   RPSnake *s = reinterpret_cast<RPSnake*>(SEGENV.data);
   if (SEGENV.call == 0) { s->t = 0; SEGMENT.fill(BLACK); }
   float dt = stepDt();
-  s->t += dt * (0.35f + SEGMENT.speed / 170.0f);
+  s->t += dt * (0.35f + RP_SX / 170.0f);
   const float T = s->t;
   SEGMENT.fadeToBlackBy(22);
-  const int k = 3 + SEGMENT.intensity / 64;
+  const int k = 3 + RP_IX / 64;
   const int cols = SEGMENT.virtualWidth(), rows = SEGMENT.virtualHeight();
   for (int i = 0; i < k; i++) {
     const float ph = i * 2.1f;
@@ -209,7 +227,7 @@ static void mode_rp_ussid_impl(void) {
   return;
 }
 static void mode_rp_ussid(void) { RP_ENTER(3); mode_rp_ussid_impl(); RP_LEAVE(); }
-static const char _data_RP_USSID[] PROGMEM = "RP Ussid@Kiirus,Ussid;;!;2;sx=150,ix=200,pal=6";
+static const char _data_RP_USSID[] PROGMEM = "RP Ussid@Kiirus,Ussid,,,Muutlikkus;;!;2;sx=150,ix=200,pal=6,c3=0";
 
 // ---------------------------------------------------------------- RP Virmalised
 static void mode_rp_virmalised_impl(void) {
@@ -220,8 +238,8 @@ static void mode_rp_virmalised_impl(void) {
   float *t = reinterpret_cast<float*>(SEGENV.data);
   if (SEGENV.call == 0) *t = 0;
   float dt = stepDt();
-  *t += dt * (0.2f + SEGMENT.speed / 180.0f);
-  const float T = *t, w = 0.06f + SEGMENT.intensity / 255.0f * 0.18f, w2 = w * w;
+  *t += dt * (0.2f + RP_SX / 180.0f);
+  const float T = *t, w = 0.06f + RP_IX / 255.0f * 0.18f, w2 = w * w;
   const int cols = SEGMENT.virtualWidth(), rows = SEGMENT.virtualHeight();
   for (int x = 0; x < cols; x++) {
     for (int y = 0; y < rows; y++) {
@@ -238,7 +256,7 @@ static void mode_rp_virmalised_impl(void) {
   return;
 }
 static void mode_rp_virmalised(void) { RP_ENTER(4); mode_rp_virmalised_impl(); RP_LEAVE(); }
-static const char _data_RP_VIRMALISED[] PROGMEM = "RP Virmalised@Kiirus,Laius;;!;2;sx=110,ix=120,pal=45";
+static const char _data_RP_VIRMALISED[] PROGMEM = "RP Virmalised@Kiirus,Laius,,,Muutlikkus;;!;2;sx=110,ix=120,pal=45,c3=0";
 
 
 // ---------------------------------------------------------------- RP Hoovused
@@ -270,7 +288,7 @@ static void mode_rp_hoovused_impl(void) {
 
   // beat -> new tide, at most every 0.8 ... 3.9 s (intensity = calmness)
   const uint8_t pk = *(const uint8_t*)ud->u_data[3];
-  const uint32_t gap = 800 + (uint32_t)SEGMENT.intensity * 12;
+  const uint32_t gap = 800 + (uint32_t)RP_IX * 12;
   if (pk && !s->prevPeak && strip.now - s->lastSwell > gap) {
     s->lastSwell = strip.now; s->k++;
     int slot = 0; float minA = 9.0f;
@@ -286,7 +304,7 @@ static void mode_rp_hoovused_impl(void) {
   }
   s->prevPeak = pk;
 
-  const float sp = 0.05f + SEGMENT.speed / 255.0f * 0.17f;   // full width in ~4.5 ... 20 s
+  const float sp = 0.05f + RP_SX / 255.0f * 0.17f;   // full width in ~4.5 ... 20 s
   for (int i = 0; i < RP_TIDES; i++) {
     Tide &w = s->w[i]; if (!w.on) continue;
     w.pos += w.dir * sp * dt;
@@ -324,7 +342,7 @@ static void mode_rp_hoovused_impl(void) {
   }
 }
 static void mode_rp_hoovused(void) { RP_ENTER(5); mode_rp_hoovused_impl(); RP_LEAVE(); }
-static const char _data_RP_HOOVUSED[] PROGMEM = "RP Hoovused@Kiirus,Rahu;;!;2v;sx=90,ix=160,pal=36";
+static const char _data_RP_HOOVUSED[] PROGMEM = "RP Hoovused@Kiirus,Rahu,,,Muutlikkus;;!;2v;sx=90,ix=160,pal=36,c3=0";
 
 // ================================================================ strip by strip effects (FW 8)
 // RP Pikne, RP Jooksja, RP Vastamisi, RP Kogunemine. The 13 vertical strips are driven one by
@@ -477,8 +495,8 @@ static void mode_rp_pikne_impl(void) {
     }
     nb.age = 0.0f; nb.amp = (bt == 1) ? 1.0f : 0.45f; nb.h = (uint8_t)(s->n * 53); nb.on = 1;
   }
-  const float sp = RP_NS / (0.07f + (255 - SEGMENT.speed) / 255.0f * 0.45f);      // strips per second
-  const float dec = 3.0f + (255 - SEGMENT.intensity) / 255.0f * 14.0f;            // afterglow decay
+  const float sp = RP_NS / (0.07f + (255 - RP_SX) / 255.0f * 0.45f);      // strips per second
+  const float dec = 3.0f + (255 - RP_IX) / 255.0f * 14.0f;            // afterglow decay
   const float life = RP_NS / sp + 5.0f / dec;
   frameClear(1.0f);
   for (int i = 0; i < 4; i++) {
@@ -515,7 +533,7 @@ static void mode_rp_pikne_impl(void) {
   frameShow();
 }
 static void mode_rp_pikne(void) { RP_ENTER(6); mode_rp_pikne_impl(); RP_LEAVE(); }
-static const char _data_RP_PIKNE[] PROGMEM = "RP Pikne@Kiirus,Helk;;!;2v;sx=170,ix=110,pal=61";
+static const char _data_RP_PIKNE[] PROGMEM = "RP Pikne@Kiirus,Helk,,,Muutlikkus;;!;2v;sx=170,ix=110,pal=61,c3=0";
 
 // ---------------------------------------------------------------- RP Jooksja
 // One comet races around the table and bounces back at the ends. The bass sets how tall it is,
@@ -536,7 +554,7 @@ static void mode_rp_jooksja_impl(void) {
   const uint8_t *fft = (const uint8_t*)ud->u_data[2];
   const uint8_t bt = rpBeatOf(s->bt, ud, 140);
   s->lvl = rpFollow(s->lvl, rpBass(fft), dt, 30.0f, 5.0f);
-  const float sp = 2.5f + SEGMENT.speed / 255.0f * 22.0f;   // strips per second
+  const float sp = 2.5f + RP_SX / 255.0f * 22.0f;   // strips per second
   s->p += s->dir * sp * dt;
   if (s->p > RP_NS + 0.5f) { s->p = RP_NS + 0.5f; s->dir = -1; s->hue += 37; }
   else if (s->p < -1.5f)   { s->p = -1.5f;        s->dir = 1;  s->hue += 37; }
@@ -547,7 +565,7 @@ static void mode_rp_jooksja_impl(void) {
     c.p = s->p; c.dir = (int8_t)(-s->dir); c.e = 0.7f; c.on = 1;
   }
   s->fl *= expf(-dt * 7.0f);
-  const float tail = 0.5f + SEGMENT.intensity / 255.0f * 3.5f;   // tail length in strips
+  const float tail = 0.5f + RP_IX / 255.0f * 3.5f;   // tail length in strips
   float lv = s->lvl * 1.5f;
   if (lv > 1.0f) lv = 1.0f;
   const float hi = 0.22f + 0.78f * lv;
@@ -575,7 +593,7 @@ static void mode_rp_jooksja_impl(void) {
   frameShow();
 }
 static void mode_rp_jooksja(void) { RP_ENTER(7); mode_rp_jooksja_impl(); RP_LEAVE(); }
-static const char _data_RP_JOOKSJA[] PROGMEM = "RP Jooksja@Kiirus,Saba;;!;2v;sx=140,ix=90,pal=6";
+static const char _data_RP_JOOKSJA[] PROGMEM = "RP Jooksja@Kiirus,Saba,,,Muutlikkus;;!;2v;sx=140,ix=90,pal=6,c3=0";
 
 // ---------------------------------------------------------------- RP Vastamisi
 // Two runners start from the two ends of the table (one on the lower half of the strips, one
@@ -627,8 +645,8 @@ static void mode_rp_vastamisi_impl(void) {
       }
     }
   }
-  const float sp = RP_NS / (0.06f + (255 - SEGMENT.speed) / 255.0f * 0.35f);
-  const float dec = 2.5f + (255 - SEGMENT.intensity) / 255.0f * 12.0f;
+  const float sp = RP_NS / (0.06f + (255 - RP_SX) / 255.0f * 0.35f);
+  const float dec = 2.5f + (255 - RP_IX) / 255.0f * 12.0f;
   const float life = RP_NS / sp + 5.0f / dec;
   for (int i = 0; i < 3; i++) {
     RpBolt &b = s->b[i];
@@ -643,7 +661,7 @@ static void mode_rp_vastamisi_impl(void) {
   frameShow();
 }
 static void mode_rp_vastamisi(void) { RP_ENTER(8); mode_rp_vastamisi_impl(); RP_LEAVE(); }
-static const char _data_RP_VASTAMISI[] PROGMEM = "RP Vastamisi@Kiirus,Helk;;!;2v;sx=170,ix=120,pal=56";
+static const char _data_RP_VASTAMISI[] PROGMEM = "RP Vastamisi@Kiirus,Helk,,,Muutlikkus;;!;2v;sx=170,ix=120,pal=56,c3=0";
 
 // ---------------------------------------------------------------- RP Kogunemine
 // Build-up: every beat lights the next strip (white flash, then it stays on and breathes with
@@ -678,7 +696,7 @@ static void mode_rp_kogunemine_impl(void) {
   if (s->cnt > RP_NS) s->cnt = RP_NS;
   if (s->ph == 0) {
     if (bt) {
-      int n = 1 + SEGMENT.speed / 100;   // 1..3 strips per beat
+      int n = 1 + RP_SX / 100;   // 1..3 strips per beat
       while (n-- > 0 && s->cnt < RP_NS) { s->fl[koguOrd(s->pat, s->cnt)] = (bt == 1) ? 1.0f : 0.6f; s->cnt++; }
       if (s->cnt >= RP_NS) { s->ph = 1; s->tt = 0.0f; }
     }
@@ -687,7 +705,7 @@ static void mode_rp_kogunemine_impl(void) {
     if (s->ph == 1 && s->tt > 0.36f) { s->ph = 2; s->tt = 0.0f; }
     else if (s->ph == 2 && s->tt > RP_NS * 0.028f) { s->ph = 0; s->cnt = 0; s->pat++; s->hue += 61; }
   }
-  const float hold = 0.18f + SEGMENT.intensity / 255.0f * 0.5f;
+  const float hold = 0.18f + RP_IX / 255.0f * 0.5f;
   frameClear(1.0f);
   if (s->ph == 1) {
     const bool on = fmodf(s->tt * 11.0f, 1.0f) < 0.45f;
@@ -704,7 +722,7 @@ static void mode_rp_kogunemine_impl(void) {
   frameShow();
 }
 static void mode_rp_kogunemine(void) { RP_ENTER(9); mode_rp_kogunemine_impl(); RP_LEAVE(); }
-static const char _data_RP_KOGUNEMINE[] PROGMEM = "RP Kogunemine@Tempo,Hoidmine;;!;2v;sx=60,ix=90,pal=11";
+static const char _data_RP_KOGUNEMINE[] PROGMEM = "RP Kogunemine@Tempo,Hoidmine,,,Muutlikkus;;!;2v;sx=60,ix=90,pal=11,c3=0";
 
 // ---------------------------------------------------------------- RP Jutid
 // A few light streaks at a time run up or down the strips at random places.
@@ -763,8 +781,8 @@ static void mode_rp_jutid_impl(void) {
   JuttState *s = reinterpret_cast<JuttState*>(SEGENV.data);
   if (SEGENV.call == 0) { memset(s, 0, sizeof(JuttState)); s->nextSpawn = strip.now + 200; }
   const float dt = stepDt();
-  const float base = 6.0f + SEGMENT.speed / 255.0f * 34.0f;     // rows per second (75 ... 500 mm/s)
-  const int want = 1 + SEGMENT.intensity / 42;                   // 1 ... 7 streaks at once
+  const float base = 6.0f + RP_SX / 255.0f * 34.0f;     // rows per second (75 ... 500 mm/s)
+  const int want = 1 + RP_IX / 42;                   // 1 ... 7 streaks at once
   int active = 0;
   for (int i = 0; i < RP_JUTID; i++) if (s->j[i].on) active++;
 
@@ -777,7 +795,7 @@ static void mode_rp_jutid_impl(void) {
       s->k++;
       n.h = hw_random8();
       n.spd = base * (0.6f + 0.9f * rnd01());
-      n.tail = 3.0f + (2.0f + SEGMENT.custom1 / 255.0f * 18.0f) * (0.5f + rnd01());
+      n.tail = 3.0f + (2.0f + RP_C1 / 255.0f * 18.0f) * (0.5f + rnd01());
       n.dir = (hw_random8() & 1) ? 1 : -1;
       const uint8_t r = hw_random8();
       if (r < 115) {                                             // short piece where every strip is lit (rows 29..72)
@@ -799,7 +817,7 @@ static void mode_rp_jutid_impl(void) {
         n.len = fabsf(2.0f * n.b - 2.0f * n.a) * RP_COLW;
       }
       n.on = 1;
-      s->nextSpawn = strip.now + 150 + (uint32_t)hw_random8() * (4 + (255 - SEGMENT.intensity) / 20);
+      s->nextSpawn = strip.now + 150 + (uint32_t)hw_random8() * (4 + (255 - RP_IX) / 20);
     }
   }
 
@@ -820,7 +838,7 @@ static void mode_rp_jutid_impl(void) {
   }
 }
 static void mode_rp_jutid(void) { RP_ENTER(10); mode_rp_jutid_impl(); RP_LEAVE(); }
-static const char _data_RP_JUTID[] PROGMEM = "RP Jutid@Kiirus,Hulk,Saba;;!;2v;sx=100,ix=110,c1=128,pal=11";
+static const char _data_RP_JUTID[] PROGMEM = "RP Jutid@Kiirus,Hulk,Saba,,Muutlikkus;;!;2v;sx=100,ix=110,c1=128,pal=11,c3=0";
 
 // ---------------------------------------------------------------- RP Režissöör
 // Listens to the music (AudioReactive data, also UDP sound sync from a PC) and follows the song:
