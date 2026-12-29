@@ -6,7 +6,7 @@
 #include "wled.h"
 #include "esp_system.h"
 
-#define RP_FW_VER 11
+#define RP_FW_VER 12
 RTC_NOINIT_ATTR static uint32_t rp_magic, rp_infx, rp_mode, rp_up, rp_crashes, rp_c_fx, rp_c_mode, rp_c_up, rp_c_rr;
 static uint32_t rp_boot_rr = 0;
 #define RP_ENTER(n) rp_infx = (n)
@@ -840,6 +840,202 @@ static void mode_rp_jutid_impl(void) {
 static void mode_rp_jutid(void) { RP_ENTER(10); mode_rp_jutid_impl(); RP_LEAVE(); }
 static const char _data_RP_JUTID[] PROGMEM = "RP Jutid@Kiirus,Hulk,Saba,,Muutlikkus;;!;2v;sx=100,ix=110,c1=128,pal=11,c3=0";
 
+// ---------------------------------------------------------------- Rahulikud heliefektid (RP Hingus, RP Udu, RP Sambad)
+// Long-running, sound-following effects that change by themselves over minutes. They share one look
+// (soft palette fields, similar brightness), so a preset change with a long transition blends smoothly.
+// All three have rare, soft lightning flickers (slider "Välgud", c2): a pale flicker on one or two strips
+// or on part of the top rim, at most every few tens of seconds, only on a strong beat.
+struct RpEnv { float bass, bassL, vol, volL, hi, hiL; uint8_t prevPk; uint32_t lastBeat; };
+static bool rpEnvTick(RpEnv &e, um_data_t *ud, float dt) {
+  const uint8_t *fft = (const uint8_t*)ud->u_data[2];
+  const float vol = *(const float*)ud->u_data[0] / 255.0f;
+  const float b = (fft[0] + fft[1] + fft[2] + fft[3]) / 1020.0f;
+  float h = 0; for (int i = 10; i < 16; i++) h += fft[i]; h /= 1530.0f;
+  e.bass = rpFollow(e.bass, b, dt, 6.0f, 2.0f);   e.bassL = rpFollow(e.bassL, b, dt, 0.08f, 0.08f);
+  e.vol  = rpFollow(e.vol, vol, dt, 3.0f, 1.0f);  e.volL  = rpFollow(e.volL, vol, dt, 0.06f, 0.06f);
+  e.hi   = rpFollow(e.hi, h, dt, 8.0f, 3.0f);     e.hiL   = rpFollow(e.hiL, h, dt, 0.1f, 0.1f);
+  const uint8_t pk = *(const uint8_t*)ud->u_data[3];
+  const bool beat = pk && !e.prevPk && strip.now - e.lastBeat > 300;
+  e.prevPk = pk;
+  if (beat) e.lastBeat = strip.now;
+  return beat;
+}
+// loudness relative to the last ~15 s (0 ... 1), so quiet and loud songs both use the full range
+static inline float rpRel(const RpEnv &e) { const float r = e.vol / (e.volL + 0.03f); return fminf(1.0f, fmaxf(0.0f, (r - 0.4f) * 0.8f)); }
+
+struct RpFlash { float t, amp; uint32_t next; uint8_t kind, a, b, on; };
+static void rpFlashTick(RpFlash &f, const RpEnv &e, bool beat, float dt, uint8_t c2) {
+  if (f.on) { f.t += dt; if (f.t > 0.6f) f.on = 0; }
+  if (!c2) return;
+  if (f.next == 0) f.next = strip.now + 8000;
+  if (!f.on && beat && strip.now >= f.next && e.bass > e.bassL * 1.15f + 0.02f) {
+    f.on = 1; f.t = 0;
+    f.amp = 0.28f + 0.27f * (c2 / 255.0f) * (0.6f + 0.4f * rnd01());
+    f.kind = hw_random8() % 5;
+    f.a = hw_random8() % 13; f.b = hw_random8() % 13;
+    if (f.kind == 2) { f.a = hw_random8() % 20; f.b = f.a + 4 + hw_random8() % 7; if (f.b > 25) f.b = 25; }
+    const float gap = (12.0f + 30.0f * rnd01()) * (1.6f - c2 / 255.0f);   // ~7 ... 67 s
+    f.next = strip.now + (uint32_t)(gap * 1000.0f);
+  }
+}
+static inline float rpFlashEnv(const RpFlash &f) {               // flicker, gap, weaker flicker, soft tail
+  if (!f.on) return 0.0f;
+  const float t = f.t;
+  if (t < 0.07f) return 1.0f;
+  if (t < 0.13f) return 0.08f;
+  if (t < 0.18f) return 0.6f;
+  return 0.4f * fmaxf(0.0f, 1.0f - (t - 0.18f) / 0.38f);
+}
+static inline bool rpFlashHit(const RpFlash &f, int c, bool top) {
+  const int k = c >> 1;
+  switch (f.kind) {
+    case 0: return !top && k == f.a;
+    case 1: return !top && (k == f.a || k == f.b);
+    case 2: return top && c >= f.a && c <= f.b;
+    case 3: return top;
+    default: return k == f.a;                                   // a strip and the rim above it
+  }
+}
+static inline bool rpIsTop(int c, int r) { return r < 8 || (r < 10 && (c < 6 || c >= 20)); }
+static const uint32_t RP_FLASHC = 0xD7E4FF;                       // pale, slightly cool white
+
+// ---- RP Hingus: the whole table breathes with the music; the wave pattern slowly morphs between
+// rising bands, a sideways sweep and rings from the front; beats send a soft glow up from the floor.
+#define RP_PULSES 5
+struct HingusS { RpEnv e; RpFlash f; float T, M, lvl; float pp[RP_PULSES], pa[RP_PULSES]; };
+static void mode_rp_hingus_impl(void) {
+  using namespace rpfx;
+  if (!strip.isMatrix || !SEGMENT.is2D()) { SEGMENT.fill(BLACK); return; }
+  rpInit();
+  if (!SEGENV.allocateData(sizeof(HingusS))) return;
+  HingusS *s = reinterpret_cast<HingusS*>(SEGENV.data);
+  if (SEGENV.call == 0) memset(s, 0, sizeof(HingusS));
+  const float dt = stepDt();
+  const bool beat = rpEnvTick(s->e, audio(), dt);
+  rpFlashTick(s->f, s->e, beat, dt, SEGMENT.custom2);
+  const float sp = 0.25f + RP_SX / 255.0f * 1.1f, k = RP_IX / 255.0f;
+  s->T += dt * sp; s->M += dt * (0.006f + RP_SX / 255.0f * 0.01f);
+  s->lvl = rpFollow(s->lvl, 0.10f + 0.30f * (0.4f + 0.6f * k) * rpRel(s->e) + 0.12f * k * fminf(1.0f, s->e.bass * 1.5f), dt, 2.0f, 0.7f);
+  if (beat) { int j = 0; for (int i = 1; i < RP_PULSES; i++) if (s->pa[i] < s->pa[j]) j = i; s->pp[j] = -0.05f; s->pa[j] = (0.3f + 0.7f * fminf(1.0f, s->e.bass * 1.6f)) * (0.3f + 0.7f * k); }
+  for (int i = 0; i < RP_PULSES; i++) if (s->pa[i] > 0.01f) { s->pp[i] += dt * (0.45f + 0.35f * sp); s->pa[i] *= expf(-dt * 0.9f); if (s->pp[i] > 1.15f) s->pa[i] = 0; }
+  const float T = s->T, M = s->M * 6.2832f;
+  float w1 = 0.5f + 0.5f * sin_approx(M), w2 = 0.5f + 0.5f * sin_approx(M + 2.094f), w3 = 0.5f + 0.5f * sin_approx(M + 4.189f);
+  const float ws = 1.0f / (w1 + w2 + w3 + 0.001f); w1 *= ws; w2 *= ws; w3 *= ws;
+  const float fe = rpFlashEnv(s->f) * s->f.amp;
+  const int cols = SEGMENT.virtualWidth(), rows = SEGMENT.virtualHeight();
+  for (int y = 0; y < rows; y++) {
+    const int ar = y + SEGMENT.startY; const float v = rpV(ar);
+    const float a1 = sin_approx(v * 9.0f - T * 1.1f);
+    float pf = 0; for (int i = 0; i < RP_PULSES; i++) if (s->pa[i] > 0.01f) { const float d = fabsf(v - s->pp[i]); if (d < 0.09f) pf += s->pa[i] * (1.0f - d / 0.09f); }
+    for (int x = 0; x < cols; x++) {
+      const int ac = x + SEGMENT.start; const float u = rpU(ac, ar);
+      const float a2 = sin_approx(u * 11.0f - T * 0.9f);
+      const float a3 = sin_approx((fabsf(u - 0.5f) * 1.5f + (1.0f - v) * 0.7f) * 10.0f - T * 1.3f);
+      const float wave = w1 * a1 + w2 * a2 + w3 * a3;
+      const float e = s->lvl * (0.5f + 0.5f * wave) + pf * 0.45f;
+      uint32_t col = palc((uint8_t)(((int)(u * 60.0f + v * 40.0f + T * 6.0f + wave * 14.0f)) & 255), e);
+      if (fe > 0.01f && rpFlashHit(s->f, ac, rpIsTop(ac, ar))) col = color_add(col, color_fade(RP_FLASHC, (uint8_t)(fe * 255.0f)));
+      SEGMENT.setPixelColorXY(x, y, col);
+    }
+  }
+}
+static void mode_rp_hingus(void) { RP_ENTER(11); mode_rp_hingus_impl(); RP_LEAVE(); }
+static const char _data_RP_HINGUS[] PROGMEM = "RP Hingus@Kiirus,Reageerimine,,V\u00e4lgud,Muutlikkus;;!;2v;sx=70,ix=150,c2=90,pal=45,c3=8";
+
+// ---- RP Udu: slow clouds drift over the table; the bass thickens them, the highs light faint sparks inside.
+#define RP_SPARKS 18
+struct UduS { RpEnv e; RpFlash f; float T, lvl; uint8_t sx[RP_SPARKS], sy[RP_SPARKS]; float sl[RP_SPARKS]; uint8_t sh[RP_SPARKS]; };
+static void mode_rp_udu_impl(void) {
+  using namespace rpfx;
+  if (!strip.isMatrix || !SEGMENT.is2D()) { SEGMENT.fill(BLACK); return; }
+  rpInit();
+  if (!SEGENV.allocateData(sizeof(UduS))) return;
+  UduS *s = reinterpret_cast<UduS*>(SEGENV.data);
+  if (SEGENV.call == 0) memset(s, 0, sizeof(UduS));
+  const float dt = stepDt();
+  const bool beat = rpEnvTick(s->e, audio(), dt);
+  rpFlashTick(s->f, s->e, beat, dt, SEGMENT.custom2);
+  const float k = RP_IX / 255.0f;
+  s->T += dt * (0.15f + RP_SX / 255.0f * 0.9f);
+  s->lvl = rpFollow(s->lvl, fminf(1.0f, s->e.bass * 1.4f) * (0.3f + 0.7f * k) + 0.25f * rpRel(s->e), dt, 1.5f, 0.5f);
+  const int cols = SEGMENT.virtualWidth(), rows = SEGMENT.virtualHeight();
+  if (s->e.hi > s->e.hiL * 1.25f + 0.02f && hw_random8() < 60 + (int)(k * 120)) {
+    int j = 0; for (int i = 1; i < RP_SPARKS; i++) if (s->sl[i] < s->sl[j]) j = i;
+    s->sx[j] = hw_random8() % cols; s->sy[j] = hw_random8() % rows; s->sl[j] = 1.0f; s->sh[j] = hw_random8();
+  }
+  for (int i = 0; i < RP_SPARKS; i++) if (s->sl[i] > 0) s->sl[i] -= dt * 1.6f;
+  const float T = s->T, thr = 0.75f - 0.85f * s->lvl;
+  const float fe = rpFlashEnv(s->f) * s->f.amp;
+  for (int y = 0; y < rows; y++) {
+    const int ar = y + SEGMENT.startY; const float v = rpV(ar);
+    const float rv = sin_approx(v * 4.3f - T * 0.17f);
+    for (int x = 0; x < cols; x++) {
+      const int ac = x + SEGMENT.start; const float u = rpU(ac, ar) * 2.0f;
+      const float n = sin_approx(u * 3.05f + T * 0.21f) * rv + 0.55f * sin_approx(u * 5.85f - v * 8.9f + T * 0.33f) + 0.35f * sin_approx(u * 1.55f + v * 13.3f - T * 0.27f);
+      float e = (n - thr) * 1.6f; e = e < 0.0f ? 0.0f : (e > 1.0f ? 1.0f : e); e = e * e * (3.0f - 2.0f * e);
+      uint32_t col = palc((uint8_t)(((int)(n * 40.0f + T * 4.0f + v * 50.0f)) & 255), 0.03f + e * (0.22f + 0.4f * s->lvl));
+      if (fe > 0.01f && rpFlashHit(s->f, ac, rpIsTop(ac, ar))) col = color_add(col, color_fade(RP_FLASHC, (uint8_t)(fe * 255.0f)));
+      SEGMENT.setPixelColorXY(x, y, col);
+    }
+  }
+  for (int i = 0; i < RP_SPARKS; i++) if (s->sl[i] > 0.02f) {
+    const uint32_t c = palc((uint8_t)(s->sh[i]), s->sl[i] * 0.5f);
+    SEGMENT.setPixelColorXY(s->sx[i], s->sy[i], color_add(SEGMENT.getPixelColorXY(s->sx[i], s->sy[i]), c));
+  }
+}
+static void mode_rp_udu(void) { RP_ENTER(12); mode_rp_udu_impl(); RP_LEAVE(); }
+static const char _data_RP_UDU[] PROGMEM = "RP Udu@Kiirus,Reageerimine,,V\u00e4lgud,Muutlikkus;;!;2v;sx=60,ix=150,c2=90,pal=45,c3=8";
+
+// ---- RP Sambad: every strip is a soft glowing column whose height follows a frequency band; the band
+// layout is symmetric around a centre that wanders slowly along the table, so the picture keeps changing.
+struct SambadS { RpEnv e; RpFlash f; float T, C; float lv[13]; };
+static void mode_rp_sambad_impl(void) {
+  using namespace rpfx;
+  if (!strip.isMatrix || !SEGMENT.is2D()) { SEGMENT.fill(BLACK); return; }
+  rpInit();
+  if (!SEGENV.allocateData(sizeof(SambadS))) return;
+  SambadS *s = reinterpret_cast<SambadS*>(SEGENV.data);
+  if (SEGENV.call == 0) { memset(s, 0, sizeof(SambadS)); s->C = 6.0f; }
+  const float dt = stepDt();
+  um_data_t *ud = audio();
+  const uint8_t *fft = (const uint8_t*)ud->u_data[2];
+  const bool beat = rpEnvTick(s->e, ud, dt);
+  rpFlashTick(s->f, s->e, beat, dt, SEGMENT.custom2);
+  const float k = RP_IX / 255.0f;
+  s->T += dt * (0.2f + RP_SX / 255.0f * 1.0f);
+  s->C = 6.0f + 3.5f * sin_approx(s->T * 0.031f) + 1.5f * sin_approx(s->T * 0.077f + 1.3f);
+  const float gain = 0.7f + 1.1f * k, norm = 1.0f / (0.25f + s->e.volL * 1.5f);
+  for (int j = 0; j < 13; j++) {
+    int b = (int)(fabsf(j - s->C) * 2.2f + 0.5f); if (b > 15) b = 15;
+    float t = fft[b] / 255.0f * gain * fminf(2.0f, norm); if (t > 1.0f) t = 1.0f;
+    s->lv[j] = rpFollow(s->lv[j], t, dt, 4.0f, 0.8f);
+  }
+  const float T = s->T, fe = rpFlashEnv(s->f) * s->f.amp;
+  const int cols = SEGMENT.virtualWidth(), rows = SEGMENT.virtualHeight();
+  for (int y = 0; y < rows; y++) {
+    const int ar = y + SEGMENT.startY; const float v = rpV(ar);
+    for (int x = 0; x < cols; x++) {
+      const int ac = x + SEGMENT.start; const bool top = rpIsTop(ac, ar);
+      float e, lvl; int j;
+      if (top) {
+        const float ti = tIdx[constrain(ac, 0, 25)]; j = (int)ti; const float f = ti - j;
+        lvl = s->lv[j] * (1.0f - f) + s->lv[j < 12 ? j + 1 : 12] * f;
+        e = 0.06f + 0.45f * lvl;
+      } else {
+        j = constrain(ac >> 1, 0, 12); lvl = s->lv[j];
+        const float H = 0.06f + 0.9f * lvl;
+        if (v <= H) e = 0.12f + 0.55f * lvl * (0.55f + 0.45f * v / (H + 0.001f));
+        else { const float d = v - H; e = d < 0.08f ? (0.12f + 0.55f * lvl) * (1.0f - d / 0.08f) : 0.0f; e = fmaxf(e, 0.04f * lvl); }
+      }
+      uint32_t col = palc((uint8_t)(((int)(j * 14.0f + T * 5.0f + v * 60.0f)) & 255), e);
+      if (fe > 0.01f && rpFlashHit(s->f, ac, top)) col = color_add(col, color_fade(RP_FLASHC, (uint8_t)(fe * 255.0f)));
+      SEGMENT.setPixelColorXY(x, y, col);
+    }
+  }
+}
+static void mode_rp_sambad(void) { RP_ENTER(13); mode_rp_sambad_impl(); RP_LEAVE(); }
+static const char _data_RP_SAMBAD[] PROGMEM = "RP Sambad@Kiirus,Reageerimine,,V\u00e4lgud,Muutlikkus;;!;2v;sx=60,ix=140,c2=90,pal=45,c3=8";
+
 // ---------------------------------------------------------------- RP Režissöör
 // Listens to the music (AudioReactive data, also UDP sound sync from a PC) and follows the song:
 //   GROOVE  kick and bass play          -> groove presets in turn, a change every N beats (on a beat)
@@ -998,6 +1194,9 @@ class RPEffectsUsermod : public Usermod {
       strip.addEffect(255, &mode_rp_vastamisi, _data_RP_VASTAMISI);
       strip.addEffect(255, &mode_rp_kogunemine, _data_RP_KOGUNEMINE);
       strip.addEffect(255, &mode_rp_jutid, _data_RP_JUTID);
+      strip.addEffect(255, &mode_rp_hingus, _data_RP_HINGUS);
+      strip.addEffect(255, &mode_rp_udu, _data_RP_UDU);
+      strip.addEffect(255, &mode_rp_sambad, _data_RP_SAMBAD);
       rpDir.parse();
       rpDir.lastApplied = -1;
     }
