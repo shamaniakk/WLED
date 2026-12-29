@@ -847,6 +847,7 @@ static const char _data_RP_JUTID[] PROGMEM = "RP Jutid@Kiirus,Hulk,Saba,,Muutlik
 // or on part of the top rim, at most every few tens of seconds, only on a strong beat.
 struct RpEnv { float bass, bassL, vol, volL, hi, hiL; uint8_t prevPk; uint32_t lastBeat; };
 static bool rpEnvTick(RpEnv &e, um_data_t *ud, float dt) {
+  using namespace rpfx;
   const uint8_t *fft = (const uint8_t*)ud->u_data[2];
   const float vol = *(const float*)ud->u_data[0] / 255.0f;
   const float b = (fft[0] + fft[1] + fft[2] + fft[3]) / 1020.0f;
